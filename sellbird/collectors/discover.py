@@ -1950,7 +1950,7 @@ async def run_discovery(
                         seen.add(ident)
                         company_id, is_new = await _upsert(state, biz, query)
                         if biz.contacts:
-                            await _save_contacts(state, company_id, biz, query)
+                            await _save_contacts(state, company_id, biz, query, config)
                         if is_new:
                             report.new_companies += 1
                         else:
@@ -2049,15 +2049,18 @@ async def _upsert(state, biz: Business, query: DiscoveryQuery) -> tuple[str, boo
     return await state.add_company(company), True
 
 
-async def _save_contacts(state, company_id: str, biz: Business, query: DiscoveryQuery) -> None:
+async def _save_contacts(state, company_id: str, biz: Business, query: DiscoveryQuery,
+                         config=None) -> None:
     """Prospects a provider already named, with its email status.
 
     Sellbird's own statuses are verified / risky / guess / invalid. A person
     without a first name, last name and title is not stored.
     """
+    from sellbird.lopdp import corporate_only, is_free_mail
     from sellbird.models.prospect import Prospect
     from sellbird.search_locale import targets_ecuador
 
+    only_corporate = corporate_only(config) if config is not None else False
     for raw in biz.contacts:
         if not isinstance(raw, dict):
             continue
@@ -2078,6 +2081,8 @@ async def _save_contacts(state, company_id: str, biz: Business, query: Discovery
             industry=biz.category or query.term,
         )
         if not prospect.is_valid():
+            continue
+        if only_corporate and (is_free_mail(prospect.email) or not prospect.title.strip()):
             continue
         prospect_id = await state.add_prospect(prospect)
         places = [biz.location, query.location]

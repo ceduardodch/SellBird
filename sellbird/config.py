@@ -560,6 +560,53 @@ def _fold_accents(text: str) -> str:
 _HEBREW_CLICK_RE = re.compile(r"(?<!\w)ו?(?:לחצו|לחצי|לחץ\s+(?:כאן|על)|הקליקו|הקליקי|הקלק)(?!\w)")
 
 
+class LopdpConfig(BaseModel):
+    """Optional Ecuador notice under cold email. Off by default.
+
+    ``opt_out_url`` is a separate line. It must not be pasted into
+    ``opt_out_line``, which refuses links. ``retention_days`` of 0 keeps
+    every contact. ``corporate_only`` refuses free-mail addresses and
+    contacts with no job title on cold email.
+    """
+
+    enabled: bool = False
+    legal_name: str = ""
+    tax_id: str = ""
+    city: str = ""
+    data_source: str = ""
+    basis: str = ""
+    opt_out_url: str = ""
+    corporate_only: bool = True
+    retention_days: int = 0
+
+    @field_validator("legal_name", "tax_id", "city", "data_source", "basis", "opt_out_url",
+                     mode="before")
+    @classmethod
+    def _blank(cls, v):
+        return "" if v is None else str(v).strip()
+
+    @field_validator("opt_out_url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        if v and not v.lower().startswith(("http://", "https://")):
+            raise ValueError("compliance.lopdp.opt_out_url must start with http:// or https://")
+        return v
+
+    @field_validator("retention_days", mode="before")
+    @classmethod
+    def _days(cls, v):
+        if v is None or v == "":
+            return 0
+        return int(v)
+
+    @field_validator("retention_days")
+    @classmethod
+    def _non_negative(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError("compliance.lopdp.retention_days must be 0 or more")
+        return v
+
+
 class ComplianceConfig(BaseModel):
     precleared: PreclearedConfig = PreclearedConfig()
     # Added under every cold (sequence) email at send time; never to replies.
@@ -576,6 +623,8 @@ class ComplianceConfig(BaseModel):
     # send time, so it holds for an email a human already approved, and for
     # replies as well as cold mail — "never contact" means never.
     do_not_contact: list[str] = []
+    # Ecuador LOPDP notice. Off unless enabled. See sellbird/lopdp.py.
+    lopdp: LopdpConfig = LopdpConfig()
 
     @field_validator("postal_address", "opt_out_line", mode="before")
     @classmethod
@@ -641,11 +690,15 @@ def compliance_of(config) -> ComplianceConfig:
     return found if isinstance(found, ComplianceConfig) else ComplianceConfig()
 
 
-def compliance_footer_lines(config) -> list[str]:
-    """The lines added under every cold email: address, then opt-out line."""
+def compliance_footer_lines(config, prospect=None) -> list[str]:
+    """The lines added under every cold email: address, opt-out, then the
+    LOPDP notice when that section is on."""
+    from sellbird.lopdp import footer_lines
     compliance = compliance_of(config)
-    return [line for line in (compliance.postal_address.strip(),
-                              compliance.opt_out_line.strip()) if line]
+    lines = [line for line in (compliance.postal_address.strip(),
+                               compliance.opt_out_line.strip()) if line]
+    lines.extend(footer_lines(config, prospect))
+    return lines
 
 
 def compliance_notice(config) -> str:

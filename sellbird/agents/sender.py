@@ -742,20 +742,20 @@ class Sender:
                 details={"campaign": campaign.name, "staged": staged, "mode": mode},
             )
 
-    def _with_footer(self, body: str) -> str:
+    def _with_footer(self, body: str, prospect=None) -> str:
         """A cold email as it leaves: the postal address and opt-out line
         underneath (CAN-SPAM). Added at send time, so a changed address
         applies to mail already queued; not added again when the body already
         ends with it."""
-        footer = "\n".join(compliance_footer_lines(self.config))
+        footer = "\n".join(compliance_footer_lines(self.config, prospect))
         if not footer or body.rstrip().endswith(footer):
             return body
         return body.rstrip() + "\n\n" + footer
 
-    def _outgoing_body(self, item: dict) -> str:
+    def _outgoing_body(self, item: dict, prospect=None) -> str:
         """The exact body that goes out: cold email gets the footer, replies don't."""
         if item["kind"] == "sequence":
-            return self._with_footer(item["body"])
+            return self._with_footer(item["body"], prospect)
         return item["body"]
 
     async def _follow_up_order(self, item: dict, prospect=None) -> str | tuple[str, str] | None:
@@ -822,6 +822,15 @@ class Sender:
         if suppressed:
             return "cancelled", f"suppressed ({suppressed})"
         if item["kind"] == "sequence":
+            from sellbird.lopdp import corporate_block, corporate_only
+            if corporate_only(self.config):
+                reason = corporate_block(
+                    item["to_email"], getattr(prospect, "title", ""),
+                    company_inbox=bool(getattr(prospect, "is_company_inbox", False)),
+                )
+                if reason:
+                    return "cancelled", reason
+        if item["kind"] == "sequence":
             # Stop-on-reply / opt-out: never continue a sequence after contact.
             if prospect.status in STOP_STATUSES:
                 return "cancelled", f"prospect status '{prospect.status}'"
@@ -848,7 +857,7 @@ class Sender:
             logger.warning(f"Sender: holding email to {item['to_email']}: {style}")
             return "pending_review", (HELD_FOR_REVIEW + "the email " + "; ".join(style))[:300]
         gate = pre_send_check(
-            item["to_email"], item["subject"], self._outgoing_body(item),
+            item["to_email"], item["subject"], self._outgoing_body(item, prospect),
             prospect=prospect, allow_risky=allow_risky, kind=item["kind"],
             postal_address=compliance_of(self.config).postal_address,
             do_not_contact=live_do_not_contact(self.config),
@@ -866,7 +875,7 @@ class Sender:
         if item.get("approved_by") != "you":
             # Nobody approved this one (autopilot): what a planted
             # instruction would add sends it back to you instead.
-            held = autopilot_review(item["subject"], self._outgoing_body(item), self.config,
+            held = autopilot_review(item["subject"], self._outgoing_body(item, prospect), self.config,
                                     recipient=item["to_email"])
             if held:
                 logger.warning(f"Sender: holding email to {item['to_email']} for review: {held}")
@@ -1160,7 +1169,7 @@ class Sender:
                     item["id"], status=blocked[0], error=blocked[1])
                 continue
 
-            body = self._outgoing_body(item)
+            body = self._outgoing_body(item, prospect)
             try:
                 headers = extra_headers(extensions.registry().send_headers, item)
             except SendHookError as e:
