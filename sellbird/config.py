@@ -84,6 +84,28 @@ class ICPConfig(BaseModel):
     # Each variant runs in every city alongside the industry itself, so the
     # estimate grows with it. Empty → each industry is its own one search.
     keyword_variants: dict[str, list[str]] = {}
+    # Search language (Google hl / DataForSEO language_code) and ISO country.
+    # Blank language infers "es" when geography is Ecuador, otherwise "en".
+    # Blank country infers "EC" in that same case and stays blank otherwise,
+    # which keeps a US search on the historical English defaults.
+    language: str = ""
+    country: str = ""
+
+    @field_validator("language", "country", mode="before")
+    @classmethod
+    def _locale_code(cls, v, info):
+        text = "" if v is None else str(v).strip()
+        if not text:
+            return ""
+        if info.field_name == "language":
+            text = text.lower()
+            if not re.fullmatch(r"[a-z]{2}", text):
+                raise ValueError("icp.language must be a two-letter code such as es or en.")
+            return text
+        text = text.upper()
+        if not re.fullmatch(r"[A-Z]{2}", text):
+            raise ValueError("icp.country must be a two-letter code such as EC.")
+        return text
 
 
 class WarmupConfig(BaseModel):
@@ -936,6 +958,7 @@ class EnvConfig(BaseModel):
     serper_api_key: str = ""
     scavio_api_key: str = ""
     tinyfish_api_key: str = ""
+    apollo_api_key: str = ""
     reoon_api_key: str = ""
     zerobounce_api_key: str = ""
     # Native mail providers (channels.email.provider: gmail | smtp)
@@ -1082,6 +1105,7 @@ def load_env() -> EnvConfig:
         serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
         scavio_api_key=os.getenv("SCAVIO_API_KEY", "").strip(),
         tinyfish_api_key=os.getenv("TINYFISH_API_KEY", "").strip(),
+        apollo_api_key=os.getenv("APOLLO_API_KEY", "").strip(),
         reoon_api_key=os.getenv("REOON_API_KEY", "").strip(),
         zerobounce_api_key=os.getenv("ZEROBOUNCE_API_KEY", "").strip(),
         gmail_client_id=os.getenv("GMAIL_CLIENT_ID", "").strip(),

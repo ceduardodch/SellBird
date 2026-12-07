@@ -444,12 +444,27 @@ class Scout:
             out.append((url, snippet))
         return out
 
+    def _search_locale(self):
+        from sellbird.search_locale import SearchLocale, search_locale
+        config = getattr(self, "config", None)
+        if config is None:
+            return SearchLocale()
+        return search_locale(config)
+
     async def _search_serper(self, query: str, api_key: str) -> list[tuple[str, str]]:
         """Search via Serper.dev API — most reliable, $5/mo for 2.5k searches."""
+        body = {"q": query, "num": min(MAX_RESULTS_PER_QUERY, SERPER_MAX_NUM)}
+        # Called unbound in tests with a stand-in for self, so look the
+        # helper up on the class rather than on that stand-in.
+        locale = Scout._search_locale(self)
+        if locale.language != "en":
+            body["hl"] = locale.language
+        if locale.country:
+            body["gl"] = locale.country.lower()
         resp = await self._fetch(
             "https://google.serper.dev/search",
             method="POST",
-            json_body={"q": query, "num": min(MAX_RESULTS_PER_QUERY, SERPER_MAX_NUM)},
+            json_body=body,
             headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
             retries=2,
         )
@@ -503,6 +518,9 @@ class Scout:
     async def _search_duckduckgo(self, query: str) -> list[tuple[str, str]]:
         """Search via DuckDuckGo HTML — free, no rate limiting."""
         url = f"https://html.duckduckgo.com/html/?q={quote_plus(query)}"
+        locale = self._search_locale()
+        if locale.country and locale.language != "en":
+            url += f"&kl={locale.country.lower()}-{locale.language}"
         resp = await self._fetch(url)
         if resp is None:
             return []
@@ -538,6 +556,11 @@ class Scout:
     async def _search_bing(self, query: str) -> list[tuple[str, str]]:
         """Search via Bing HTML scraping — less aggressive than Google."""
         url = f"https://www.bing.com/search?q={quote_plus(query)}&count={MAX_RESULTS_PER_QUERY}"
+        locale = self._search_locale()
+        if locale.language != "en":
+            url += f"&setlang={locale.language}"
+        if locale.country:
+            url += f"&cc={locale.country}"
         resp = await self._fetch(url)
         if resp is None:
             return []
@@ -564,6 +587,11 @@ class Scout:
     async def _search_google(self, query: str) -> list[tuple[str, str]]:
         """Search via Google HTML scraping — aggressive rate limiting, last resort."""
         url = f"https://www.google.com/search?q={quote_plus(query)}&num={MAX_RESULTS_PER_QUERY}"
+        locale = self._search_locale()
+        if locale.language != "en":
+            url += f"&hl={locale.language}"
+        if locale.country:
+            url += f"&gl={locale.country.lower()}"
         # Google throttles hard; a single quick try avoids burning the cycle.
         resp = await self._fetch(url, retries=1)
         if resp is None:
@@ -1052,13 +1080,10 @@ class Scout:
         if not industries:
             return []
 
-        directory_queries = []
-        for industry in industries[:2]:
-            directory_queries.extend([
-                f'site:g2.com/categories "{industry}"',
-                f'site:clutch.co "{industry}" companies',
-                f'"{industry}" company directory list',
-            ])
+        from sellbird.search_locale import directory_queries as locale_directory_queries
+        from sellbird.search_locale import search_locale
+        directory_queries = locale_directory_queries(
+            industries, self.config.icp.geography, search_locale(self.config))
 
         for query in directory_queries:
             if self._queries_this_cycle >= MAX_QUERIES_PER_CYCLE:

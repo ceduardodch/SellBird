@@ -133,6 +133,20 @@ SIGNAL_CATALOG: list[dict] = [
         "cost_note": "included in the business listing lookup",
         "confidence_floor": 0.0,
     },
+    {
+        "code": "EMPLOYEE_COUNT",
+        "label": "Employee count",
+        "description": (
+            "How many people Apollo estimates work at the company. Use a "
+            "cohort range (for example 50 to 500) to keep mid-size companies "
+            "and leave out the one-person shops and the giants."
+        ),
+        "category": "discovery",
+        "value_type": "num",
+        "collector": "discover",
+        "cost_note": "1 Apollo credit per company-search page (only when discovery uses Apollo)",
+        "confidence_floor": 0.0,
+    },
 
     # ── Profile: what they are (free — HTML Sellbird already fetches) ──
     {
@@ -179,6 +193,76 @@ SIGNAL_CATALOG: list[dict] = [
         "value_type": "text",
         "collector": "profile",
         "cost_note": "free (homepage HTML)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "ON_AWS",
+        "label": "Already on AWS",
+        "description": (
+            "The public site shows Amazon Web Services: CloudFront, an "
+            "amazonaws.com host (S3, ELB, API Gateway), or an AWS response "
+            "header such as x-amzn-trace-id. A cohort that requires this is "
+            "'already on AWS'."
+        ),
+        "category": "profile",
+        "value_type": "bool",
+        "collector": "profile",
+        "cost_note": "free (homepage HTML and response headers)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "ON_AZURE",
+        "label": "Already on Azure",
+        "description": (
+            "The public site shows Microsoft Azure: Front Door, Azure CDN, "
+            "azurewebsites, blob storage, or an x-azure-ref response header."
+        ),
+        "category": "profile",
+        "value_type": "bool",
+        "collector": "profile",
+        "cost_note": "free (homepage HTML and response headers)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "ON_GCP",
+        "label": "Already on Google Cloud",
+        "description": (
+            "The public site shows Google Cloud: Cloud Storage, App Engine, "
+            "Cloud Run, Cloud Functions, or a Google frontend response header. "
+            "Fonts and Maps scripts do not count."
+        ),
+        "category": "profile",
+        "value_type": "bool",
+        "collector": "profile",
+        "cost_note": "free (homepage HTML and response headers)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "ON_DATADOG",
+        "label": "Datadog on the site",
+        "description": (
+            "A Datadog RUM or browser-agent snippet is on the page. They are "
+            "already paying for observability."
+        ),
+        "category": "profile",
+        "value_type": "bool",
+        "collector": "profile",
+        "cost_note": "free (homepage HTML)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "NO_CLOUD",
+        "label": "No cloud host detected",
+        "description": (
+            "The homepage and its response headers showed none of AWS, Azure, "
+            "Google Cloud or Datadog. Useful as 'no cloud signals'. A site can "
+            "still run in a cloud that does not appear in the public HTML, so "
+            "this is a hint, not proof of an on-premises data centre."
+        ),
+        "category": "profile",
+        "value_type": "bool",
+        "collector": "profile",
+        "cost_note": "free (homepage HTML and response headers)",
         "confidence_floor": 0.0,
     },
     {

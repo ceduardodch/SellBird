@@ -39,6 +39,8 @@ icp:
     - "Director of Marketing"
   geography:
     - "United States"
+  # language: "es"   # blank infers Spanish when geography is Ecuador, else English
+  # country: "EC"    # blank infers EC for an Ecuador campaign, else no country hint
   # Roles that signal a company is in-market RIGHT NOW (a company hiring a
   # "Head of Growth" is shopping for growth tooling). Used for careers-page
   # scanning and job-board discovery. Empty = fall back to titles above.
@@ -107,6 +109,7 @@ usage:
   quiet_hours:
     start: "22:00"
     end: "07:00"
+    # IANA zone. Mainland Ecuador is America/Guayaquil (see examples/ecuador-cloud.yaml).
     timezone: "America/New_York"
 
 # Optional: check each new recipient with Precleared (precleared.dev) before

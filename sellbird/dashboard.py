@@ -2687,7 +2687,8 @@ def _state():
 
 # What a reviewer needs next to a draft to check its claims against the facts.
 OUTBOX_CONTEXT_SIGNALS = (
-    "TECH_STACK", "INCUMBENT_AGENCY", "HIRING_ROLE", "RUNNING_GOOGLE_ADS", "NO_ONLINE_BOOKING",
+    "TECH_STACK", "ON_AWS", "NO_CLOUD", "INCUMBENT_AGENCY", "HIRING_ROLE",
+    "RUNNING_GOOGLE_ADS", "NO_ONLINE_BOOKING",
 )
 
 

@@ -4,11 +4,11 @@
 
 This is the part that makes Sellbird different from a black box, and it is deliberately not skippable.
 
-Sellbird knows how to collect **29 signals** about a business. It does not collect any of them until you say so. On first run it *proposes* the catalog; you confirm, skip, or reject each one in the dashboard or from the terminal:
+Sellbird knows how to collect **35 signals** about a business. It does not collect any of them until you say so. On first run it *proposes* the catalog; you confirm, skip, or reject each one in the dashboard or from the terminal:
 
 ```bash
 sellbird signals                       # review the catalog
-sellbird signals --confirm free        # everything that costs nothing (26 of them)
+sellbird signals --confirm free        # everything that costs nothing (31 of them)
 sellbird signals --confirm SERP_RANK   # a paid one, opted into explicitly
 ```
 
@@ -27,6 +27,8 @@ Every signal shows what it is in plain language, **what it costs**, and how many
 | | `NO_SCHEMA_MARKUP` | A concrete, checkable SEO gap you can name in an email. |
 | | `BLOG_STALE` | Content marketing started and abandoned. |
 | | `SITE_PAGE_COUNT`, `TECH_STACK`, `BLOCKS_AI_CRAWLERS` | Size, platform, AI-search visibility. |
+| | `ON_AWS`, `ON_AZURE`, `ON_GCP`, `ON_DATADOG`, `NO_CLOUD` | Whether the public site shows AWS, Azure, Google Cloud or Datadog, or none of them. `NO_CLOUD` means no cloud host was visible, not proof of an on-premises data centre. |
+| | `EMPLOYEE_COUNT` | Headcount Apollo reported. A cohort range keeps a size band. |
 | | `HIRING_ROLE` / `OPEN_ROLES` | What they're hiring for, and how many roles are open. When their site links a Greenhouse, Lever, Ashby or Workable board, Sellbird reads that board's public feed (one request): roles matching `icp.hiring_signals` (else `icp.titles`), with department, location, posting date and the posting's URL; when the board lists none, it records "not hiring" so a closed role stops counting. Otherwise it reads the careers page. Set `hiring_signals` to the roles that mean they're buying: the `titles` fallback names who you email, so "CEO" only matches a CEO opening (never "Assistant to the CEO"), which is rarely the signal you want. |
 | | `YC_BACKED`, `ACCELERATOR`, `FUNDING_ROUND` | A startup, as its own site says: YC or another accelerator (with the batch or cohort), or a raise it announced (round, amount, date). |
 | **People** | `CONTACT_FOUND`, `DECISION_MAKER_TITLE`, `LIKELY_OWNER`, `REGISTRY_VERIFIED` | Who decides, and whether they own the place. |
@@ -69,6 +71,7 @@ sellbird discover               # go
 | **Serper** | ~$0.30–1.00 / 1,000 | 2,500 free, no card | The easiest paid one to try. |
 | **Scavio Google Maps** | $0.01 / page (up to 20 listings) | 50 credits, no card | Google Maps listings around each city: phone, website, category, rating and reviews, including businesses with no website. |
 | **Scavio Google Search** | ~$0.03 / depth-30 search | same 50 credits | Rank as the signal, on the same key as Scavio Google Maps. |
+| **Apollo.io** | 1 credit per company page (planned at $0.20) plus 1 credit per enriched person | people search is free; emails spend credits | Companies by city, industry and employee count, and decision makers by title, with Apollo's work email and verification status. Off without `APOLLO_API_KEY`. At most 25 companies and 2 people per search. |
 
 **Selling to startups?** Sellbird has a built-in startup skill, made of three
 parts:

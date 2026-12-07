@@ -7,6 +7,27 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Apollo.io as a discovery provider.** `sellbird discover --provider apollo`
+  searches companies by location, industry and employee count, then decision
+  makers by the ICP titles, and stores Apollo's work email with Sellbird's
+  email status (verified, risky, guess, invalid). It stays off without
+  `APOLLO_API_KEY`. The dollar estimate uses $0.20 per Apollo credit so
+  `--max-spend` still refuses a run up front. Phones and personal emails are
+  not requested.
+- **Search language follows the campaign.** DataForSEO, Serper, Scavio and
+  Scout's directory searches use `icp.language` and `icp.country`. When those
+  are blank and geography is Ecuador, searches go out in Spanish (`es` / `EC`)
+  instead of the hard-coded English US search. Any other campaign stays English.
+- **Cloud host signals.** Homepage HTML and response headers can record
+  `ON_AWS`, `ON_AZURE`, `ON_GCP`, `ON_DATADOG` and `NO_CLOUD`, and the same
+  names show up in `TECH_STACK`. A cohort can require "already on AWS" or
+  "no cloud host detected".
+- **Ecuador example config** at `examples/ecuador-cloud.yaml`: Spanish search,
+  Quito / Guayaquil / Cuenca, and quiet hours in `America/Guayaquil`. Setup
+  offers that zone when the geography is Ecuador.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

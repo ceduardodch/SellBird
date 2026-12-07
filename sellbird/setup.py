@@ -669,7 +669,14 @@ class SetupWizard:
         print("\n  I won't send emails or do outreach during quiet hours.")
         quiet_start = _ask("Quiet hours start (24h format)", default="22:00")
         quiet_end = _ask("Quiet hours end (24h format)", default="07:00")
-        timezone = _ask("Your timezone", default="America/New_York")
+        from sellbird.search_locale import suggested_timezone
+        places, country = [], ""
+        if isinstance(self.config, dict):
+            icp = self.config.get("icp") or {}
+            if isinstance(icp, dict):
+                places = icp.get("geography") or []
+                country = str(icp.get("country") or "")
+        timezone = _ask("Your timezone", default=suggested_timezone(places, country))
 
         # Daily send limit
         daily_sends = _ask(
