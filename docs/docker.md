@@ -43,3 +43,6 @@ The dashboard listens on 5555. If you change the port in the Compose `command`,
 change the Dockerfile health-check port too and rebuild. Stop the service with
 `docker compose down`; its files remain in the checkout. Use a host install if
 you need the Codex provider.
+
+A Coolify server uses a different image and compose file, with persistent
+volumes and both CLIs. See [Deploying on Coolify](deploy-coolify.md).

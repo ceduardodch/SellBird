@@ -295,11 +295,18 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
     env = load_env()
     state = StateManager()
     brain = Brain(state, config.brain)
-    logger.info(
-        f"Thinking with {brain.provider_label}"
-        + (f" ({brain.model})" if brain.model else "")
-        + ". Change brain.provider in sellbird.yaml to switch."
-    )
+    if getattr(brain, "_children", None):
+        logger.info(
+            f"Thinking with {brain.provider_label}. "
+            "If the first hits a usage limit, rate limit, quota or auth error, "
+            "the same request is tried on the next one."
+        )
+    else:
+        logger.info(
+            f"Thinking with {brain.provider_label}"
+            + (f" ({brain.model})" if brain.model else "")
+            + ". Change brain.provider in sellbird.yaml to switch."
+        )
     for notice in (sending_notice(config), compliance_notice(config)):
         if notice:
             logger.warning("=" * 60)

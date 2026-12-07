@@ -1,0 +1,54 @@
+# After the test workflow succeeds on a push to main, build the Coolify image,
+# prove the dashboard answers, then POST the deploy webhook.
+# A 301 from Cloudflare must not count as success: curl follows it with -L
+# and --post301 so the POST is not turned into a GET, prints the final status,
+# and the job fails unless that status is 2xx.
+name: deploy-coolify
+
+on:
+  workflow_run:
+    workflows: ["tests"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coolify-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Build production image
+        run: docker build -f Dockerfile.coolify -t sellbird:coolify .
+
+      - name: Smoke-test the dashboard
+        run: |
+          set -euo pipefail
+          docker run -d --name sellbird-smoke -p 8080:8080 sellbird:coolify
+          status=0
+          bash deploy/coolify/smoke.sh 8080 sellbird-smoke || status=$?
+          if [ "$status" != 0 ]; then
+            docker logs sellbird-smoke || true
+          fi
+          docker rm -f sellbird-smoke
+          exit "$status"
+
+      - name: Ask Coolify to deploy
+        env:
+          COOLIFY_GITHUB_WEBHOOK_URL: ${{ secrets.COOLIFY_GITHUB_WEBHOOK_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: bash deploy/coolify/notify-webhook.sh

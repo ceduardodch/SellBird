@@ -24,9 +24,10 @@ skills/product_knowledge.md
 # Your own email rules (writer.email_rules) — product-specific
 skills/email_rules.md
 
-# Local agent tooling
+# Local agent tooling. The root AGENTS.md is the fork's guide and is tracked.
 .agents/
-AGENTS.md
+**/AGENTS.md
+!/AGENTS.md
 
 # IDE
 .vscode/
