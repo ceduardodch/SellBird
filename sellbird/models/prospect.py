@@ -40,6 +40,9 @@ class Prospect(BaseModel):
     company: str = ""
     industry: str = ""
     company_size: str = ""
+    # Where the contact data came from, and the day it was recorded.
+    data_origin: str = ""
+    data_origin_at: str = ""
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 

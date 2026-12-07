@@ -12,6 +12,10 @@ Two files, both plain text.
 persona:      { name, company, role, email, tone }
 product:      { name, description, pricing, key_benefits, objection_responses, offer }
 icp:          { industries, titles, company_size, geography, hiring_signals, geo_coordinates, language, country }
+compliance:   { postal_address, opt_out_line, do_not_contact, precleared, lopdp }
+# lopdp (off unless enabled): legal_name, tax_id, city, data_source, basis,
+# opt_out_url, corporate_only, retention_days. See examples/ecuador-cloud.yaml.
+# language es uses prompts/writer_es.md. Ecuador geography infers es.
 channels:
   email:      { provider: gmail | microsoft | smtp | instantly, max_daily_sends, per_inbox_daily_cap,
                 require_approval, send_to_risky, min_write_score, max_bounce_rate, follow_ups, warmup, send_window, signature }

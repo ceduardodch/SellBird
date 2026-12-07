@@ -679,6 +679,14 @@ MIGRATIONS: list[str] = [
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, approved_at TIMESTAMP, posted_at TIMESTAMP);
     CREATE INDEX IF NOT EXISTS idx_social_posts_status ON social_posts(status, created_at);
     """,
+    # ── v24: where a contact's data came from, and when ──
+    # data_origin is the provider or method (apollo, site, hunter). The date
+    # is the day the row was created. The suppression list is separate, so
+    # purging an unengaged contact does not forget an opt-out.
+    """
+    ALTER TABLE prospects ADD COLUMN data_origin TEXT DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN data_origin_at TEXT DEFAULT '';
+    """,
 ]
 
 # The deal on a person (set_deal) and the agent's request log.
@@ -927,6 +935,8 @@ class StateManager:
         d["phone_verified"] = bool(d.get("phone_verified", 0))
         d["email_status"] = d.get("email_status") or ""
         d["timezone"] = d.get("timezone") or ""
+        d["data_origin"] = d.get("data_origin") or ""
+        d["data_origin_at"] = d.get("data_origin_at") or ""
         return Prospect(**d)
 
     async def add_prospect(self, prospect: Prospect, *, lead_source: str = "") -> str:
@@ -965,6 +975,13 @@ class StateManager:
                 ),
             )
             if cursor.rowcount == 1:
+                origin = (prospect.source or "").strip()
+                if origin:
+                    when = prospect.created_at.date().isoformat()
+                    await db.execute(
+                        "UPDATE prospects SET data_origin = ?, data_origin_at = ? WHERE id = ?",
+                        (origin[:80], when, prospect.id),
+                    )
                 if lead_source != deals.DEFAULT_SOURCE:
                     await db.execute("UPDATE prospects SET lead_source = ? WHERE id = ?",
                                      (lead_source, prospect.id))
@@ -2384,6 +2401,37 @@ class StateManager:
             if reason:
                 out[e] = reason
         return out
+
+    async def purge_unengaged(self, days: int) -> int:
+        """Delete contacts nobody engaged, older than ``days``.
+
+        Keeps anyone who replied, booked, opted out, or is in any status
+        other than new, no_tip, write_failed or contacted. Cancels their
+        unsent outbox rows first. Does not touch the suppression list, so
+        an opt-out survives the deletion of some other old row.
+        """
+        if days < 1:
+            return 0
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).replace(tzinfo=None)
+        statuses = ("new", "no_tip", "write_failed", "contacted")
+        marks = ",".join("?" for _ in statuses)
+        async with self._connect() as db:
+            async with db.execute(
+                f"SELECT id FROM prospects WHERE created_at < ? AND status IN ({marks})",
+                (cutoff.isoformat(), *statuses),
+            ) as cursor:
+                ids = [row[0] for row in await cursor.fetchall()]
+            if not ids:
+                return 0
+            id_marks = ",".join("?" for _ in ids)
+            await db.execute(
+                f"UPDATE outbox SET status = 'cancelled', error = 'retention' "
+                f"WHERE prospect_id IN ({id_marks}) AND status IN ('pending_review', 'approved')",
+                ids,
+            )
+            await db.execute(f"DELETE FROM prospects WHERE id IN ({id_marks})", ids)
+            await db.commit()
+        return len(ids)
 
     async def is_suppressed(self, email: str) -> str | None:
         """The reason an address won't be emailed (itself or its domain), or None."""
