@@ -201,12 +201,17 @@ def _ask_brain_config() -> BrainConfig:
             break
         print("    (type claude or codex)")
     if provider == "codex":
-        from sellbird.codex import SUGGESTED_MODEL
-        print(f"    {SUGGESTED_MODEL} is the Codex model Sellbird has verified as text-only")
-        print("    (no code-execution tools). Press Enter to use it, or type another.")
+        suggested = os.environ.get("SELLBIRD_CODEX_MODEL", "").strip()
+        print("    Press Enter to let Codex pick its own default model.")
+        print("    gpt-5.5 is not offered on every ChatGPT account. To pin one,")
+        print("    type its id or set SELLBIRD_CODEX_MODEL.")
+        if suggested:
+            print(f"    SELLBIRD_CODEX_MODEL is {suggested}. Enter keeps it.")
     while True:
         if provider == "codex":
-            model = _ask("Model", default=SUGGESTED_MODEL, required=False)
+            model = _ask("Model (leave blank for Codex's own default)",
+                         default=os.environ.get("SELLBIRD_CODEX_MODEL", "").strip(),
+                         required=False)
         else:
             model = _ask("Model (leave blank for the default)", required=False)
         try:
@@ -368,7 +373,10 @@ class SetupWizard:
         print("  Testing Codex (isolated, no tools)...", end=" ", flush=True)
         state = StateManager()
         await state.init_db()
-        brain = Brain(state, self.brain_config)
+        # Test the CLI just chosen. The container's SELLBIRD_LLM_PROVIDERS
+        # list must not send this check to Claude first.
+        brain = Brain(state, self.brain_config,
+                      provider_order=[self.brain_config.provider])
         if await _test_claude(brain):
             print("✓ Working")
         else:

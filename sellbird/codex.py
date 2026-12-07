@@ -94,9 +94,11 @@ def require_supported_platform() -> None:
 # tool Sellbird's lockdown doesn't know about.
 SUPPORTED_CODEX_VERSIONS = ("0.159.3",)
 CODEX_INSTALL_HINT = f"npm install -g @openai/codex@{SUPPORTED_CODEX_VERSIONS[-1]}"
-# Keep the setup suggestion stable. Explicit newer models and catalog-based
-# auto-selection use the same private text-only catalog.
-SUGGESTED_MODEL = "gpt-5.5"
+# Not a setup default. ChatGPT accounts reject some catalog ids (gpt-5.5
+# among them). An empty brain.model lets the catalog pick, and
+# SELLBIRD_CODEX_MODEL pins one without editing yaml.
+SUGGESTED_MODEL = ""
+CODEX_MODEL_ENV = "SELLBIRD_CODEX_MODEL"
 
 # An access token closer than this to expiry is treated as expired: the
 # runtime can't renew it, so the call would fail part-way.
@@ -902,17 +904,60 @@ def normalize_usage(token_usage) -> dict:
     }
 
 
+def _error_text(error) -> str:
+    """The server's own words, without tokens. Never empty when error is a dict."""
+    if not isinstance(error, dict):
+        return str(error or "").strip()
+    parts = []
+    for key in ("message", "codexErrorInfo"):
+        value = error.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+        elif isinstance(value, dict) and value:
+            parts.append(", ".join(str(k) for k in value))
+    data = error.get("data")
+    if isinstance(data, str) and data.strip():
+        parts.append(data.strip())
+    elif isinstance(data, dict):
+        msg = data.get("message") or data.get("detail") or ""
+        if isinstance(msg, str) and msg.strip():
+            parts.append(msg.strip())
+    text = " ".join(parts)
+    text = re.sub(r"(?i)bearer\s+\S+", "bearer [redacted]", text)
+    text = re.sub(r"eyJ[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]+)+", "[redacted]", text)
+    return text.strip()
+
+
+def model_not_found(text: str) -> bool:
+    low = (text or "").lower()
+    return "model_not_found" in low or "is not supported when using codex" in low
+
+
+def explain_model_error(text: str) -> str:
+    """Attach a hint when a ChatGPT account rejects the model id."""
+    body = (text or "").strip() or "(no message)"
+    if not model_not_found(body):
+        return body
+    return (body + " This ChatGPT account does not offer that model. Leave "
+            "brain.model empty, or set SELLBIRD_CODEX_MODEL to an id that "
+            "`codex exec` accepts (do not assume gpt-5.5).")
+
+
 def _classify_turn_error(error) -> CodexError:
     info = error.get("codexErrorInfo") if isinstance(error, dict) else None
     code = info if isinstance(info, str) else (next(iter(info)) if isinstance(info, dict) and info else "")
+    detail = explain_model_error(_error_text(error) or code or "unknown error")
     kind = _NON_RETRYABLE_TURN_ERRORS.get(code)
+    if model_not_found(detail):
+        return CodexError(detail, kind="request")
     if kind == "auth":
-        return CodexError("Codex rejected the ChatGPT login. Run 'codex login'.", kind="auth")
+        return CodexError(f"Codex rejected the ChatGPT login. {detail}".strip(), kind="auth")
     if kind == "usage_limit":
-        return CodexError("Codex usage limit reached for this ChatGPT plan.", kind="usage_limit")
+        return CodexError(f"Codex usage limit reached for this ChatGPT plan. {detail}".strip(),
+                          kind="usage_limit")
     if kind:
-        return CodexError(f"Codex refused the request ({code}).", kind="request")
-    return CodexError(f"Codex turn failed ({code or 'unknown error'}).", kind="turn_failed", retryable=True)
+        return CodexError(f"Codex refused the request ({code}): {detail}", kind="request")
+    return CodexError(f"Codex turn failed ({detail}).", kind="turn_failed", retryable=True)
 
 
 def _timeout_error() -> CodexError:
@@ -1103,6 +1148,10 @@ class _AppServer:
                 shutil.rmtree(self.root, ignore_errors=True)
                 self.root = ""
 
+    def _clip_tail(self) -> str:
+        text = _error_text({"message": self._stderr_tail.decode(errors="replace")})
+        return text[-400:] or "(empty)"
+
     async def _drain_stderr(self, proc):
         # Kept only so a full pipe can't block the child; never logged, since
         # it may echo account details.
@@ -1136,11 +1185,17 @@ class _AppServer:
         except (ValueError, asyncio.LimitOverrunError):
             raise CodexError("Codex app-server sent an oversized message.") from None
         if not line:
-            raise CodexError("Codex app-server exited unexpectedly.", retryable=True)
+            raise CodexError(
+                "Codex app-server exited unexpectedly. "
+                f"stderr: {self._clip_tail()} stdout: (empty)",
+                retryable=True)
         try:
             message = json.loads(line)
         except ValueError:
-            raise CodexError("Codex app-server sent malformed output.") from None
+            raise CodexError(
+                "Codex app-server sent malformed output. "
+                f"stdout: {_error_text({'message': line.decode(errors='replace')[:400]})} "
+                f"stderr: {self._clip_tail()}") from None
         if not isinstance(message, dict):
             raise CodexError("Codex app-server sent malformed output.")
         return message
@@ -1159,9 +1214,14 @@ class _AppServer:
             if "error" in message:
                 err = message.get("error")
                 code = err.get("code") if isinstance(err, dict) else None
+                detail = explain_model_error(_error_text(err) or "(no message)")
+                tail = self._clip_tail()
                 raise CodexError(
-                    f"Codex app-server rejected {method} (code {code}).",
-                    retryable=method not in ("thread/start", "turn/start"),
+                    f"Codex app-server rejected {method} (code {code}): {detail} "
+                    f"stderr: {tail}",
+                    kind="request" if model_not_found(detail) else "protocol",
+                    retryable=method not in ("thread/start", "turn/start")
+                    and not model_not_found(detail),
                 )
             return message.get("result")
 
@@ -1222,7 +1282,10 @@ class CodexClient:
 
     def __init__(self, model: str = "", reasoning_effort: str = "",
                  codex_path: str | None = None, native_home: Path | None = None):
-        self.model = model
+        # An explicit model wins. Otherwise SELLBIRD_CODEX_MODEL, otherwise
+        # empty: the catalog default, with one retry on the CLI's own default
+        # if that id is model_not_found.
+        self.model = (model or os.environ.get(CODEX_MODEL_ENV, "")).strip()
         self.reasoning_effort = reasoning_effort
         self._codex_path = codex_path
         self.native_home = native_home
@@ -1312,7 +1375,7 @@ class CodexClient:
                 meta(self._codex_path or find_codex()))
 
     async def _open_session(self, server: _AppServer, deadline: float,
-                            toolless_model: bool) -> tuple[str, list[str]]:
+                            toolless_model: bool, omit_model: bool = False) -> tuple[str, list[str]]:
         """Bring up an attested, logged-in runtime; return (model, MCP names).
 
         The CLI version and the request route are proven while the runtime
@@ -1332,24 +1395,28 @@ class CodexClient:
 
         # Phase 2 — the same runtime and config, with the access-only login.
         server.install_auth(snapshot)
-        model = self.model
+        model = "" if omit_model else self.model
         if toolless_model or not model:
             catalog = text_only_catalog(await server.read_catalog(deadline))
-            model = model or self._default_model(catalog)
-            if toolless_model:
-                require_toolless_model(catalog, model)
-                server.install_model_catalog(catalog)
+            if not omit_model:
+                model = model or self._default_model(catalog)
+                if toolless_model:
+                    require_toolless_model(catalog, model)
+            server.install_model_catalog(catalog)
         await server.launch(deadline)
         mcp_names = attest_effective_config(
             await server.read_config(deadline), server.model_catalog_path)
         await self._require_chatgpt(server, deadline)
         return model, mcp_names
 
-    async def _attested_thread(self, server: _AppServer, deadline: float) -> tuple[str, str]:
+    async def _attested_thread(self, server: _AppServer, deadline: float,
+                               omit_model: bool = False) -> tuple[str, str]:
         """An attested, logged-in runtime with a tool-less thread started on
         the configured model; returns (thread id, model). Nothing is sent to
-        the model."""
-        model, mcp_names = await self._open_session(server, deadline, toolless_model=True)
+        the model. ``omit_model`` leaves the id unset so Codex uses its own
+        default (no ``-m``)."""
+        model, mcp_names = await self._open_session(
+            server, deadline, toolless_model=True, omit_model=omit_model)
         params = build_thread_params(server.workspace, model, mcp_names)
         params["config"]["model_catalog_json"] = server.model_catalog_path
         thread_id, model = attest_thread(await server.request(
@@ -1361,10 +1428,24 @@ class CodexClient:
         return thread_id, model
 
     async def _run(self, prompt: str, deadline: float) -> CodexResult:
+        try:
+            return await self._run_once(prompt, deadline, omit_model=False)
+        except CodexError as e:
+            # The catalog's highest-priority model can be one this ChatGPT
+            # account refuses (gpt-5.5). One retry, with no model id.
+            if self.model or not model_not_found(str(e)):
+                raise
+            logger.warning(
+                "Codex rejected the catalog default model. Retrying with "
+                "Codex's own default.")
+            return await self._run_once(prompt, deadline, omit_model=True)
+
+    async def _run_once(self, prompt: str, deadline: float, omit_model: bool) -> CodexResult:
         server = _AppServer(self._resolve_codex())
         started = time.monotonic()
         try:
-            thread_id, model = await self._attested_thread(server, deadline)
+            thread_id, model = await self._attested_thread(
+                server, deadline, omit_model=omit_model)
 
             # Isolation verified — only now does untrusted text leave Sellbird.
             turn = _Turn(thread_id=thread_id, model=model)

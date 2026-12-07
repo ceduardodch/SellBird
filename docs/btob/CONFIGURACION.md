@@ -10,7 +10,8 @@ Ningún valor real va aquí. Los secretos se cargan en Coolify o en `sellbird.lo
 | `brain.model` | Id del modelo de ese proveedor. Vacío = el que elija el CLI |
 | `brain.reasoning_effort` | Solo Codex: `minimal`, `low`, `medium`, `high`, `xhigh` |
 | `llm.providers` | Lista, por ejemplo `[claude, codex]`. El segundo se usa si el primero falla por cupo, límite, cuota o sesión |
-| `SELLBIRD_LLM_PROVIDERS` | La misma lista separada por comas. Si está puesta, gana sobre el yaml. En Coolify el defecto del compose es `claude,codex` |
+| `SELLBIRD_LLM_PROVIDERS` | La misma lista separada por comas. Si está puesta, gana sobre el yaml. En Coolify el defecto del compose es `codex` |
+| `SELLBIRD_CODEX_MODEL` | Id de Codex cuando `brain.model` está vacío. Vacío = el modelo del CLI. `gpt-5.5` no vale en toda cuenta de ChatGPT |
 
 Los logins no son variables: Claude queda en `/home/sellbird/.claude` y Codex en `/home/sellbird/.codex` (`CODEX_HOME`). Hay que entrar una vez dentro del contenedor (`claude` y `codex login`). Ver [deploy-coolify.md](../deploy-coolify.md).
 

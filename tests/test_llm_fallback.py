@@ -8,6 +8,34 @@ from sellbird.brain import FALLBACK_KINDS, Brain, classify_failure, resolve_prov
 from sellbird.config import BrainConfig, load_brain_config, load_config
 
 
+def test_a_cli_failure_names_the_provider_and_both_streams():
+    from sellbird.brain import format_process_failure
+
+    line, kind = format_process_failure(
+        "Codex", 1, b'{"error":"model_not_found"}', b"")
+    assert line.startswith("Codex exited with code 1:")
+    assert "stderr: (empty)" in line and "model_not_found" in line
+    assert kind == ""
+    line, kind = format_process_failure(
+        "Claude", 1, b"Please run `claude login`", b"")
+    assert kind == "auth" and "stdout: Please run `claude login`" in line
+    line, kind = format_process_failure("Claude", 1, b"", b"")
+    assert kind == "unavailable" and "(empty)" in line
+
+
+def test_setup_tests_the_chosen_cli_not_the_env_list(monkeypatch):
+    monkeypatch.setenv("SELLBIRD_LLM_PROVIDERS", "claude,codex")
+    brain = Brain(None, BrainConfig(provider="codex"), provider_order=["codex"])
+    assert brain.provider == "codex" and brain._children == []
+
+
+def test_model_not_found_names_the_chatgpt_limit():
+    from sellbird.codex import explain_model_error
+    text = explain_model_error(
+        "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account. model_not_found")
+    assert "SELLBIRD_CODEX_MODEL" in text and "gpt-5.5" in text
+
+
 def test_classify_failure_names_only_the_switchable_kinds():
     assert classify_failure("usage limit reached") == "usage_limit"
     assert classify_failure("429 too many requests") == "rate_limit"

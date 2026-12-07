@@ -7,4 +7,10 @@
 - La aprobación manual antes de enviar sigue encendida. Nadie activa el autopilot por su cuenta.
 - Los datos legales de BTOB y los secretos no se commitean. Viven en `sellbird.local.yaml` y en variables de entorno.
 - El servidor usa los dos CLI (Claude Code y Codex). El orden por defecto en Coolify es Claude y después Codex (`SELLBIRD_LLM_PROVIDERS=claude,codex`). El segundo solo entra si el primero falla por cupo, límite de uso, cuota o sesión. El resto de los fallos no cambia de proveedor.
+
+## 2026-12-07 — Codex solo en BTOB
+
+- BTOB no tiene plan de Claude. En Coolify, `SELLBIRD_LLM_PROVIDERS=codex`. El asistente de setup prueba el CLI que se acaba de elegir, no la lista del contenedor.
+- No se fija `gpt-5.5`. Una cuenta de ChatGPT lo rechaza (`model_not_found`). El modelo es el que elige Codex si `brain.model` y `SELLBIRD_CODEX_MODEL` están vacíos. Si el catálogo propone un id que la cuenta no tiene, Sellbird reintenta una vez sin id.
+- Un fallo de CLI se registra con el nombre del proveedor y el final de stdout y de stderr. Un stderr vacío ya no cuenta como «no pasó nada».
 - El despliegue es el de Coolify descrito en `docs/deploy-coolify.md`. Desde el agente no se despliega: no hay acceso al servidor.

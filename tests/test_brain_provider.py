@@ -437,7 +437,7 @@ def _answering(answers, prompts):
 
 
 @pytest.mark.parametrize("answers, expected", [
-    (["codex", ""], BrainConfig(provider="codex", model="gpt-5.5")),         # accept suggestion
+    (["codex", ""], BrainConfig(provider="codex", model="")),  # CLI default, not gpt-5.5
     (["codex", "gpt-6-sol"], BrainConfig(provider="codex", model="gpt-6-sol")),  # explicit kept
     (["codex", "--model", "my-model"], BrainConfig(provider="codex", model="my-model")),
     (["claude", ""], BrainConfig()),
@@ -445,18 +445,29 @@ def _answering(answers, prompts):
 ])
 def test_setup_model_prompt(monkeypatch, answers, expected):
     import sellbird.setup as setup_mod
-    from sellbird.codex import SUGGESTED_MODEL
 
+    monkeypatch.delenv("SELLBIRD_CODEX_MODEL", raising=False)
     prompts = []
     monkeypatch.setattr(setup_mod, "_ask", _answering(answers, prompts))
     assert setup_mod._ask_brain_config() == expected
     model_prompts = prompts[1:]
     if expected.provider == "codex":
-        # Suggested, never forced: an explicit name is kept as typed (and
-        # validated; a flag-like answer is asked again).
-        assert all(p == ("Model", SUGGESTED_MODEL) for p in model_prompts)
+        # Blank keeps Codex's own default. An explicit name is kept as typed
+        # (and validated; a flag-like answer is asked again).
+        assert all(p == ("Model (leave blank for Codex's own default)", "")
+                   for p in model_prompts)
     else:
         assert model_prompts == [("Model (leave blank for the default)", "")]
+
+
+def test_setup_codex_model_env_is_the_blank_default(monkeypatch):
+    import sellbird.setup as setup_mod
+
+    monkeypatch.setenv("SELLBIRD_CODEX_MODEL", "gpt-6.1-terra")
+    prompts = []
+    monkeypatch.setattr(setup_mod, "_ask", _answering(["codex", ""], prompts))
+    assert setup_mod._ask_brain_config() == BrainConfig(provider="codex", model="gpt-6.1-terra")
+    assert prompts[1] == ("Model (leave blank for Codex's own default)", "gpt-6.1-terra")
 
 
 def test_setup_writes_the_selection(tmp_path, monkeypatch):

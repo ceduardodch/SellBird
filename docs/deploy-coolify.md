@@ -104,7 +104,8 @@ lleve `$`. Compose se lo comería como interpolación.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `TWILIO_MESSAGING_SERVICE_SID` | SMS, si lo usas |
 | `SELLBIRD_WEBHOOK_SECRET` | Firma de los webhooks de eventos de Sellbird |
 | `SELLBIRD_AUTOSTART` | `1` (defecto) intenta el latido al arrancar. `0` lo deja parado hasta que pulses Start |
-| `SELLBIRD_LLM_PROVIDERS` | Orden de CLIs, coma. Defecto del compose: `claude,codex`. El segundo responde el mismo pedido si el primero falla por cupo, límite, cuota o sesión |
+| `SELLBIRD_LLM_PROVIDERS` | Orden de CLIs, separados por coma. En este servidor el defecto del compose es `codex` (solo ChatGPT). `claude,codex` prueba el segundo si el primero falla por cupo, límite, cuota o sesión |
+| `SELLBIRD_CODEX_MODEL` | Id de modelo de Codex. Vacío = el que elija el CLI. No uses `gpt-5.5`: una cuenta de ChatGPT lo rechaza |
 
 `SELLBIRD_HOME` y `CODEX_HOME` ya van fijos en el compose. No los apuntes a otro sitio.
 
@@ -202,22 +203,27 @@ el latido se queda corriendo. También puedes pulsar Start en el dashboard; Stop
 lo para hasta el próximo reinicio del contenedor.
 
 Inicio de sesión, una vez. Los archivos quedan en los volúmenes y sobreviven
-a los redeploys:
+a los redeploys.
+
+Este servidor usa solo Codex (ChatGPT). La imagen también trae Claude Code,
+por si más adelante hay una sesión de Claude, y `bubblewrap`, que Codex usa
+para el sandbox de solo lectura.
+
+En la terminal del contenedor, como `sellbird`:
 
 ```bash
 gosu sellbird bash
-claude
 codex login
 ```
 
-Los dos CLI ya están en la imagen. Hay que iniciar sesión en cada uno, una vez.
-`claude` y `codex login` imprimen una URL (y a veces un código). Ábrela en el
-navegador de tu ordenador y completa el login. Claude guarda la sesión en
-`/home/sellbird/.claude`. Codex, con `cli_auth_credentials_store = "file"`, la
-guarda en `/home/sellbird/.codex/auth.json`. El compose define
-`SELLBIRD_LLM_PROVIDERS=claude,codex`: Claude responde primero y, si se queda
-sin cupo, sin cuota o sin sesión, el mismo pedido lo responde Codex. Para
-invertir el orden, pon `codex,claude` en Coolify. Comprueba sin llamar al modelo:
+`codex login` imprime una URL (y a veces un código). Ábrela en el navegador
+de tu ordenador. La sesión queda en `/home/sellbird/.codex/auth.json`
+(`cli_auth_credentials_store = "file"`). No hace falta `claude` si no hay
+plan de Claude. El compose define `SELLBIRD_LLM_PROVIDERS=codex`, así que
+Sellbird no llama a Claude. Deja `SELLBIRD_CODEX_MODEL` vacío para usar el
+modelo por defecto del CLI (en una cuenta de ChatGPT puede ser
+`gpt-6.1-terra`). `gpt-5.5` responde `model_not_found`. Comprueba sin
+depender del asistente:
 
 ```bash
 gosu sellbird python -m sellbird status --check

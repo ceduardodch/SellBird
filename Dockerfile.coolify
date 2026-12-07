@@ -18,7 +18,7 @@ ARG NODE_VERSION=20.19.5
 ARG CODEX_VERSION=0.159.3
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        bash curl ca-certificates tini gosu nginx xz-utils libatomic1 \
+        bash curl ca-certificates tini gosu nginx xz-utils libatomic1 bubblewrap \
     && rm -rf /var/lib/apt/lists/*
 
 ARG TARGETARCH

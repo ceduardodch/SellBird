@@ -51,6 +51,29 @@ FALLBACK_KINDS = frozenset({"auth", "usage_limit", "rate_limit", "quota", "unava
 LLM_PROVIDERS_ENV = "SELLBIRD_LLM_PROVIDERS"
 
 
+def clip_stream(data: bytes | None, limit: int = 400) -> str:
+    """A short, log-safe tail of a process stream. Empty stays empty."""
+    text = (data or b"").decode(errors="replace").replace("\x00", " ").strip()
+    text = re.sub(r"(?i)bearer\s+\S+", "bearer [redacted]", text)
+    text = re.sub(r"eyJ[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]+)+", "[redacted]", text)
+    if not text:
+        return ""
+    return text[-limit:]
+
+
+def format_process_failure(label: str, code: int, stdout: bytes | None,
+                           stderr: bytes | None) -> tuple[str, str]:
+    """``(log line, fallback kind)``. The line always names the provider and
+    both streams, so a CLI that prints its error on stdout is not a blank line."""
+    err = clip_stream(stderr) or "(empty)"
+    out = clip_stream(stdout) or "(empty)"
+    detail = f"stderr: {err} stdout: {out}"
+    kind = classify_failure(detail)
+    if not kind and err == "(empty)" and out == "(empty)":
+        kind = "unavailable"
+    return f"{label} exited with code {code}: {detail}", kind
+
+
 def classify_failure(text: str, kind: str = "") -> str:
     """Map a CLI error onto a fallback kind, or "" when it should not switch."""
     if kind in FALLBACK_KINDS:
@@ -147,7 +170,8 @@ def _read_knowledge(folder: str, name: str) -> str:
 
 
 class Brain:
-    def __init__(self, state: StateManager, brain_config=None, transport=None, *, _child: bool = False):
+    def __init__(self, state: StateManager, brain_config=None, transport=None,
+                 provider_order: list[str] | None = None, *, _child: bool = False):
         """``transport``, when given, replaces the Claude and Codex CLIs: an
         ``async transport(prompt, *, agent, task, timeout, expect_json) -> str``
         that returns the model's text ("" on failure). It may carry a
@@ -187,23 +211,28 @@ class Brain:
             # Lazy import avoids a cycle (quota -> usage -> state).
             from sellbird.integrations.quota import QuotaClient
             self.quota = QuotaClient()
-        if not _child and self.transport is None:
+        if _child or self.transport is not None:
+            pass
+        elif provider_order is not None:
+            self.provider_order = resolve_provider_order(
+                self.config, {LLM_PROVIDERS_ENV: ",".join(provider_order)})
+        else:
+            self.provider_order = resolve_provider_order(self.config)
+        if not _child and self.transport is None and len(self.provider_order) > 1:
             from sellbird.config import BrainConfig
 
-            self.provider_order = resolve_provider_order(self.config)
-            if len(self.provider_order) > 1:
-                self._children = [
-                    Brain(
-                        state,
-                        BrainConfig(
-                            provider=name,
-                            model=self.config.model if name == self.config.provider else "",
-                            reasoning_effort=self.config.reasoning_effort if name == "codex" else "",
-                        ),
-                        _child=True,
-                    )
-                    for name in self.provider_order
-                ]
+            self._children = [
+                Brain(
+                    state,
+                    BrainConfig(
+                        provider=name,
+                        model=self.config.model if name == self.config.provider else "",
+                        reasoning_effort=self.config.reasoning_effort if name == "codex" else "",
+                    ),
+                    _child=True,
+                )
+                for name in self.provider_order
+            ]
 
     @property
     def provider_label(self) -> str:
@@ -528,17 +557,16 @@ class Brain:
                     continue  # retry
 
                 if process.returncode != 0:
-                    error = stderr.decode(errors="replace").strip()
-                    logger.error(
-                        f"Claude exited with code {process.returncode}: {error[:300]}"
-                    )
-                    last_error = error
-                    if any(p in error.lower() for p in _NON_RETRYABLE_PATTERNS):
+                    line, kind = format_process_failure(
+                        self.provider_label, process.returncode, stdout, stderr)
+                    logger.error(line)
+                    last_error = line
+                    self.failure_kind = kind
+                    if kind in ("auth", "unavailable"):
                         logger.error(
-                            "Non-retryable Claude error (auth). "
-                            "Run 'claude login' and restart Sellbird."
+                            f"{self.provider_label} cannot be used until it is "
+                            "installed and signed in. Not retrying this CLI."
                         )
-                        self.failure_kind = "auth"
                         return ""
                     continue  # retry transient failures
 

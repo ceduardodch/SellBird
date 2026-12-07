@@ -4,17 +4,17 @@ Actualiza este archivo al cerrar cada sesión de trabajo.
 
 ## 2026-12-07
 
-**Hecho en main:** fase 1 (Apollo, búsquedas en español y Maps para Ecuador, `America/Guayaquil`, señales de cloud).
+**Hecho en main:** fase 1 (Apollo, búsquedas en español y Maps para Ecuador, `America/Guayaquil`, señales de cloud). El despliegue a Coolify está fusionado. Fase 2 (prompts en español y LOPDP) también está en el ejemplo de Ecuador.
 
-**En el pull request de despliegue (esta rama):**
+**En esta rama (Codex con cuenta de ChatGPT):**
 
-- Imagen `Dockerfile.coolify`, compose, volúmenes y workflow que hace POST al webhook de Coolify y falla si la respuesta final no es 2xx.
-- Claude Code y Codex 0.159.3 dentro de la imagen. Los logins viven en volúmenes.
-- Orden de proveedores configurable. En Coolify el defecto es `claude,codex`, con reintento del mismo pedido si el primero se queda sin cupo o sin sesión.
-- Esta carpeta `docs/btob/` y `AGENTS.md`.
+- `sellbird setup` con Codex ya no manda el pedido de prueba a Claude, y ya no propone `gpt-5.5`.
+- Si el catálogo elige un modelo que la cuenta rechaza, hay un reintento sin id y el error nombra `model_not_found`.
+- Los fallos de un CLI incluyen stdout y stderr. La imagen de Coolify instala `bubblewrap`.
+- El compose de Coolify deja `SELLBIRD_LLM_PROVIDERS=codex`.
 
 **Siguiente:**
 
-1. Fusionar el pull request en `main` de este fork.
-2. En Coolify y en GitHub, la lista de [deploy-coolify.md](../deploy-coolify.md) (volúmenes, variables, dominio, secreto del webhook, un login de cada CLI, `sellbird setup`).
-3. Fase 2, en su propia rama: prompts en español por señal de cloud y pie LOPDP.
+1. Fusionar este pull request y redesplegar en Coolify para que el contenedor tome la imagen nueva.
+2. En Coolify, confirmar `SELLBIRD_LLM_PROVIDERS=codex` y dejar `SELLBIRD_CODEX_MODEL` vacío, salvo que se quiera fijar un id que `codex exec` acepte.
+3. Volver a correr `gosu sellbird python -m sellbird setup`, elegir codex y dejar el modelo en blanco.

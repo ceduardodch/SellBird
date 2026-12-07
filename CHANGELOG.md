@@ -7,6 +7,14 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Codex on a ChatGPT account.** Setup no longer offers `gpt-5.5` as the
+  default, and it tests the CLI you just chose instead of the container's
+  provider list. A catalog model the account rejects (`model_not_found`) is
+  retried once with Codex's own default when no model was pinned. CLI
+  failures log the provider name and the tail of stdout and stderr.
+
 ### Added
 
 - **Spanish outreach when the campaign language is Spanish.** `prompts/writer_es.md`
