@@ -76,6 +76,10 @@ compliance:
     corporate_only: true
     retention_days: 365
 
+# ChatGPT only. Leave brain.model unset. gpt-5.5 is not on every account.
+llm:
+  providers: [codex]
+
 usage:
   max_daily_claude_percent: 80
   heartbeat_interval_minutes: 15

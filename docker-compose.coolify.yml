@@ -19,7 +19,8 @@ services:
     environment:
       SELLBIRD_HOME: /var/lib/sellbird
       SELLBIRD_AUTOSTART: ${SELLBIRD_AUTOSTART:-1}
-      SELLBIRD_LLM_PROVIDERS: ${SELLBIRD_LLM_PROVIDERS:-claude,codex}
+      SELLBIRD_LLM_PROVIDERS: ${SELLBIRD_LLM_PROVIDERS:-codex}
+      SELLBIRD_CODEX_MODEL: ${SELLBIRD_CODEX_MODEL:-}
       CODEX_HOME: /home/sellbird/.codex
       APOLLO_API_KEY: ${APOLLO_API_KEY:-}
       GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
