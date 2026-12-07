@@ -247,7 +247,7 @@ class SetupWizard:
         print(f"""
 ╔══════════════════════════════════════════════════════════╗
 ║                                                          ║
-║   Sellbird Setup Wizard                                    ║
+║   Sellbird Setup Wizard                                  ║
 ║   Let's get you closing deals.                           ║
 ║                                                          ║
 ╚══════════════════════════════════════════════════════════╝""")
@@ -669,7 +669,14 @@ class SetupWizard:
         print("\n  I won't send emails or do outreach during quiet hours.")
         quiet_start = _ask("Quiet hours start (24h format)", default="22:00")
         quiet_end = _ask("Quiet hours end (24h format)", default="07:00")
-        timezone = _ask("Your timezone", default="America/New_York")
+        from sellbird.search_locale import suggested_timezone
+        places, country = [], ""
+        if isinstance(self.config, dict):
+            icp = self.config.get("icp") or {}
+            if isinstance(icp, dict):
+                places = icp.get("geography") or []
+                country = str(icp.get("country") or "")
+        timezone = _ask("Your timezone", default=suggested_timezone(places, country))
 
         # Daily send limit
         daily_sends = _ask(
@@ -956,6 +963,9 @@ class SetupWizard:
   To re-run this setup:
     sellbird setup
 
+  News, new releases and the roadmap go out first on X:
+    https://x.com/sellbirdagent
+
   Before you send a single email:
     1. Use a dedicated sending domain (not your main domain) with
        SPF, DKIM, and DMARC configured.
@@ -964,8 +974,19 @@ class SetupWizard:
        option and your physical mailing address (CAN-SPAM).
     See docs/deliverability.md.
 """)
+        _offer_connect()
         _print_sellbird("I'm ready. Run 'sellbird run' and I'll start closing.")
         _print_sellbird("Make the first move.\n")
+
+
+def _offer_connect() -> None:
+    """Last step: offer to put Sellbird into the agents on this machine."""
+    from sellbird import connect
+    try:
+        connect.offer(out=lambda line: print(f"  {line}" if line else ""))
+    except Exception as e:  # never let this end the wizard badly
+        print(f"  Connecting your agent didn't work ({type(e).__name__}). "
+              "Run sellbird connect to try again.")
 
 
 async def run_setup():

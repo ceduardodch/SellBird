@@ -1,0 +1,70 @@
+# Example for a cloud-services sender whose prospects are in mainland Ecuador.
+# Not loaded on its own. Copy the icp, usage and send_window blocks into the
+# config Sellbird reads (sellbird.local.yaml after training, otherwise
+# sellbird.yaml). Names below are fictional.
+
+persona:
+  name: "Alex"
+  company: "Nubelar"
+  role: "Cloud advisor"
+  email: "alex@nubelar.example"
+  linkedin: ""
+  tone: "professional, consultative, confident"
+
+product:
+  name: "Nubelar Cloud"
+  description: "Managed AWS, Microsoft Azure and Datadog for mid-size companies"
+  pricing: "Monthly retainer"
+  key_benefits:
+    - "A named engineer on the account"
+    - "Cost review in the first month"
+    - "On-call for the production accounts"
+  objection_responses: {}
+  offer:
+    primary: "Managed cloud operations"
+    entry: "A written review of one production account"
+    goal: "book_call"
+    booking_method: "suggest_times"
+    booking_url: ""
+    meeting_duration: "30 minutes"
+    meeting_owner: "Alex"
+
+icp:
+  industries:
+    - "software"
+    - "financial services"
+  company_size: "50-500 employees"
+  titles:
+    - "CIO"
+    - "CTO"
+    - "IT manager"
+    - "Gerente de TI"
+    - "Jefe de infraestructura"
+    - "Gerente general"
+    - "Director de tecnologia"
+  geography:
+    - "Quito, Ecuador"
+    - "Guayaquil, Ecuador"
+    - "Cuenca, Ecuador"
+  language: "es"
+  country: "EC"
+
+channels:
+  email:
+    enabled: true
+    provider: "microsoft"
+    max_daily_sends: 20
+    require_approval: true
+    send_window:
+      start: "08:00"
+      end: "17:00"
+      weekdays_only: true
+      recipient_timezone: true
+
+usage:
+  max_daily_claude_percent: 80
+  heartbeat_interval_minutes: 15
+  quiet_hours:
+    start: "22:00"
+    end: "07:00"
+    timezone: "America/Guayaquil"

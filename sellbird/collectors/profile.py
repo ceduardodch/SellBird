@@ -859,6 +859,9 @@ class ProfileCollector:
         # Hosts that answered with a bot challenge (SiteGround's 202,
         # Cloudflare's "Just a moment...") rather than a page.
         self.challenged: set[str] = set()
+        # Headers of the last successful fetch. Homepage cloud detection
+        # reads these after _resolve_site returns.
+        self.page_headers: dict[str, str] = {}
 
     def wants(self, code: str) -> bool:
         return code in self.confirmed
@@ -876,6 +879,7 @@ class ProfileCollector:
             await self._client.aclose()
 
     async def _get(self, url: str) -> str:
+        self.page_headers = {}
         try:
             resp = await self._client.get(url)
         except (httpx.HTTPError, ValueError) as e:
@@ -890,6 +894,7 @@ class ProfileCollector:
         ctype = resp.headers.get("content-type", "")
         if "html" not in ctype and "xml" not in ctype and "text" not in ctype:
             return ""
+        self.page_headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
         return resp.text
 
     async def _resolve_site(self, domain: str) -> tuple[str, str]:
@@ -1038,11 +1043,12 @@ class ProfileCollector:
                 best = (anchor[:80], conf, href)
         return best
 
-    def detect_tech(self, html: str) -> list[str]:
-        found = []
+    def detect_tech(self, html: str, headers=None) -> list[str]:
+        from sellbird.integrations.tech_detect import detect_tech as shared_detect
+        found = set(shared_detect(html, headers))
         for name, patterns in TECH_FINGERPRINTS.items():
-            if any(re.search(p, html, re.I) for p in patterns):
-                found.append(name)
+            if html and any(re.search(p, html, re.I) for p in patterns):
+                found.add(name)
         return sorted(found)
 
     @staticmethod
@@ -1162,10 +1168,22 @@ class ProfileCollector:
         add("RUNNING_GOOGLE_ADS", num=1 if self._any(home, GOOGLE_ADS) else 0)
         add("RUNNING_META_ADS", num=1 if self._any(home, META_PIXEL) else 0)
 
-        # Platform + tooling
-        tech = self.detect_tech(home)
+        # Platform + tooling. Cloud vendors are also their own signals so a
+        # cohort can require "already on AWS" or "no cloud host detected".
+        from sellbird.integrations.tech_detect import cloud_vendors
+        headers = dict(getattr(self, "page_headers", {}) or {})
+        tech = self.detect_tech(home, headers)
         if tech:
             add("TECH_STACK", text=", ".join(tech))
+        clouds = set(cloud_vendors(home, headers))
+        for code, vendor in (
+            ("ON_AWS", "AWS"), ("ON_AZURE", "Azure"),
+            ("ON_GCP", "Google Cloud"), ("ON_DATADOG", "Datadog"),
+        ):
+            if self.wants(code):
+                add(code, num=1 if vendor in clouds else 0)
+        if self.wants("NO_CLOUD"):
+            add("NO_CLOUD", num=0 if clouds else 1)
 
         # Structured data gap
         has_schema = bool(re.search(r'application/ld\+json', home, re.I)

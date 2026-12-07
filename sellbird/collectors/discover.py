@@ -34,6 +34,7 @@ from urllib.parse import urlparse
 import httpx
 
 from sellbird.models import Company
+from sellbird.recommended import link as recommended_link, tag_for_url
 
 logger = logging.getLogger("sellbird.collectors.discover")
 
@@ -372,6 +373,10 @@ class Business:
     source_url: str = ""
     provider: str = ""
     raw_title: str = ""             # SERP evidence for junk filtering before normalization
+    # People a provider already resolved (Apollo). Each item is a dict with
+    # first_name, last_name, title, email, email_status, linkedin_url, seniority.
+    contacts: list = field(default_factory=list)
+    employee_count: int | None = None
 
     def identity(self) -> str:
         return self.domain or self.external_id
@@ -388,6 +393,10 @@ class DiscoveryQuery:
     depth: int = 30                  # SERP depth; ignored by listings providers
     limit: int = 100                 # max records to take from one query
     preset: str = ""                 # PRESETS key that built it, if any
+    language: str = "en"             # Google hl / DataForSEO language_code
+    country: str = ""                # ISO country, when the campaign names one
+    titles: tuple[str, ...] = ()     # decision-maker titles (Apollo)
+    employee_ranges: tuple[str, ...] = ()  # Apollo employee buckets
 
     def keyword(self) -> str:
         return f"{self.term} {self.location}".strip()
@@ -420,14 +429,21 @@ _US_STATE_NAMES = {v.lower(): v for v in US_STATES.values()}
 DEFAULT_LOCATION_CODE = 2840
 
 
-def dataforseo_location_name(place: str) -> str:
-    """"Denver, CO" -> "Denver,Colorado,United States"."""
+def dataforseo_location_name(place: str, country: str = "") -> str:
+    """"Denver, CO" -> "Denver,Colorado,United States".
+
+    A campaign aimed at Ecuador appends the country when the place string
+    doesn't already name it, so "Quito" is not searched as a bare city.
+    """
     parts = [p.strip() for p in (place or "").split(",") if p.strip()]
     if len(parts) == 2:
         state = US_STATES.get(parts[1].upper()) or _US_STATE_NAMES.get(parts[1].lower())
         if state:
             return f"{parts[0]},{state},United States"
-    return ",".join(parts)
+    name = ",".join(parts)
+    if (country or "").upper() == "EC" and "ecuador" not in name.lower():
+        name = f"{name},Ecuador" if name else "Ecuador"
+    return name
 
 
 def _dfs_location(query: "DiscoveryQuery", point_suffix: str) -> dict:
@@ -443,8 +459,10 @@ def _dfs_location(query: "DiscoveryQuery", point_suffix: str) -> dict:
         if lat.strip() and lng.strip():
             return {"location_coordinate": f"{lat.strip()},{lng.strip()},{point_suffix}"}
     if query.location:
-        return {"location_name": dataforseo_location_name(query.location)}
-    return {"location_code": DEFAULT_LOCATION_CODE}
+        return {"location_name": dataforseo_location_name(query.location, query.country)}
+    from sellbird.search_locale import COUNTRY_LOCATION_CODES
+    code = COUNTRY_LOCATION_CODES.get((query.country or "US").upper(), DEFAULT_LOCATION_CODE)
+    return {"location_code": code}
 
 
 # ── Provider adapters ─────────────────────────────────────────────────
@@ -541,9 +559,9 @@ class DataForSEOListings(DiscoveryProvider):
              "for local trades, clinics and contractors.")
     cost_note = "$0.372 per 1,000 businesses ($0.012/query + $0.00036 each)"
     free_tier = "$1 signup credit; $50 minimum deposit to go live"
-    signup_url = "https://app.dataforseo.com/api-access"
+    signup_url = recommended_link("dataforseo")
     env_keys = ("dataforseo_login", "dataforseo_password")
-    caveat = "No email addresses — Sellbird resolves those in a later stage."
+    caveat = "No email addresses. Sellbird resolves those in a later stage."
 
     TASK_COST = 0.012
     ITEM_COST = 0.00036
@@ -629,14 +647,14 @@ class DataForSEOSerp(DiscoveryProvider):
     blurb = ("Search '<service> <city>' from the city centre and record where "
              "each business ranks, plus who holds the local 3-pack. Discovers "
              "businesses you didn't have AND scores the ones you did.")
-    cost_note = "$0.002 per 10 results (Live) — depth 30 costs $0.006 a search"
+    cost_note = "$0.002 per 10 results (Live). Depth 30 costs $0.006 a search"
     free_tier = "$1 signup credit; free sandbox; $50 minimum deposit to go live"
-    signup_url = "https://app.dataforseo.com/api-access"
+    signup_url = recommended_link("dataforseo")
     env_keys = ("dataforseo_login", "dataforseo_password")
     caveat = ("Google removed 100-results-per-page in September 2025, so depth "
               "100 now costs 10x depth 10. Depth 20-30 is the sweet spot; "
               "below rank 30 it is mostly directories anyway. Rank depends on "
-              "where the searcher stands — this is the view from the city centre.")
+              "where the searcher stands. This is the view from the city centre.")
 
     # Live mode. The standard queue is $0.0006 but asynchronous (post a task,
     # poll for it minutes later); the run loop checks the spend cap between
@@ -671,8 +689,9 @@ class DataForSEOSerp(DiscoveryProvider):
     async def fetch(self, client, env, query):
         keyword = query.keyword()
         items = await self._post(client, env, "serp/google/organic/live/advanced", {
-            "keyword": keyword, "language_code": "en", "depth": query.depth,
-            "device": "desktop", **_dfs_location(query, self.POINT_RADIUS)})
+            "keyword": keyword, "language_code": query.language or "en",
+            "depth": query.depth, "device": "desktop",
+            **_dfs_location(query, self.POINT_RADIUS)})
 
         # One Business per identity: a company in the pack AND at organic 14
         # is one prospect with two facts, not two prospects.
@@ -732,7 +751,7 @@ class DataForSEOMaps(DataForSEOSerp):
     label = "DataForSEO Google Maps (map rank)"
     kind = "serp"
     blurb = ("Search Google Maps for '<service> <city>' and record each "
-             "business's map position, rating, category and claimed status — "
+             "business's map position, rating, category and claimed status, "
              "including businesses with no website at all.")
     cost_note = "$0.002 per search of up to 100 results (Live)"
     caveat = ("Map rank depends heavily on where the searcher stands; Sellbird "
@@ -751,8 +770,8 @@ class DataForSEOMaps(DataForSEOSerp):
     async def fetch(self, client, env, query):
         keyword = query.keyword()
         items = await self._post(client, env, "serp/google/maps/live/advanced", {
-            "keyword": keyword, "language_code": "en", "depth": query.depth,
-            **_dfs_location(query, self.ZOOM)})
+            "keyword": keyword, "language_code": query.language or "en",
+            "depth": query.depth, **_dfs_location(query, self.ZOOM)})
         out = []
         for item in items:
             # maps_paid_item is an ad; only organic map results have a rank.
@@ -833,7 +852,7 @@ class Serper(DiscoveryProvider):
                      "Content-Type": "application/json"},
             # Free accounts reject num > 10 (HTTP 400 "Query pattern not
             # allowed for free accounts"), verified 2026-10-26.
-            json={"q": query.keyword(), "num": max(1, min(query.depth, 10))},
+            json=_serper_body(query),
         )
         r.raise_for_status()
         data = r.json()
@@ -854,6 +873,30 @@ class Serper(DiscoveryProvider):
                 provider=self.key,
             ))
         return out
+
+
+def _serper_body(query: DiscoveryQuery) -> dict:
+    """Serper request. English with no country stays the historical body
+    (``q`` and ``num`` only) so an existing US search is unchanged."""
+    body = {"q": query.keyword(), "num": max(1, min(query.depth, 10))}
+    if query.language and query.language != "en":
+        body["hl"] = query.language
+    if query.country:
+        body["gl"] = query.country.lower()
+    if query.location and (query.language not in ("", "en") or query.country):
+        body["location"] = query.location
+    return body
+
+
+def _maps_locale(query: DiscoveryQuery) -> dict:
+    """hl/gl for Scavio. Omitted on an English search with no country, which
+    is the body the Maps adapter has always sent."""
+    extra = {}
+    if query.language and query.language != "en":
+        extra["hl"] = query.language
+    if query.country:
+        extra["gl"] = query.country.lower()
+    return extra
 
 
 class TinyFish(DiscoveryProvider):
@@ -1040,7 +1083,7 @@ class OpenStreetMap(DiscoveryProvider):
     free_tier = "unlimited, within community rate etiquette"
     signup_url = "https://www.openstreetmap.org"
     env_keys = ()
-    caveat = ("Coverage is thin for any trade without a storefront — OSM maps "
+    caveat = ("Coverage is thin for any trade without a storefront. OSM maps "
               "premises, so it holds under 2,000 roofers for the entire US. "
               "Great for a free trial run or as a cross-reference; not a "
               "complete list.")
@@ -1374,6 +1417,7 @@ class ScavioMaps(ScavioProvider):
         # place name has to ride in the query instead.
         center = self.map_center(query.coordinate) if query.coordinate else ""
         body = {"query": query.term, "ll": center} if center else {"query": query.keyword()}
+        body.update(_maps_locale(query))
 
         out = []
         for _, item in await self._pages(
@@ -1436,7 +1480,8 @@ class ScavioSearch(ScavioProvider):
     async def fetch(self, client, env, query):
         out = []
         for start, item in await self._pages(
-                client, env, query, "", {"query": query.keyword()},
+                client, env, query, "",
+                {"query": query.keyword(), **_maps_locale(query)},
                 "organic_results", self.PAGE_SIZE,
                 max(1, -(-query.depth // self.PAGE_SIZE))):
             domain = normalize_domain(item.get("link") or "")
@@ -1459,6 +1504,68 @@ class ScavioSearch(ScavioProvider):
         return out
 
 
+class Apollo(DiscoveryProvider):
+    """Companies and decision makers from Apollo.io.
+
+    One query is one company-search page (the industry in that city, filtered
+    by employee buckets when ``icp.company_size`` is a range). When the ICP
+    has titles, each company is followed by a free people search and a bulk
+    enrichment that brings the work email and Apollo's verification status
+    into the prospect row. Nothing is called unless ``APOLLO_API_KEY`` is set.
+    """
+
+    key = "apollo"
+    label = "Apollo.io"
+    kind = "listings"
+    blurb = ("Companies filtered by location, industry and employee count, "
+             "plus decision makers by title, with Apollo's work email and "
+             "verification status.")
+    cost_note = ("1 credit per company-search page (max 25 companies) and "
+                 "1 credit per enriched person. Planned at $0.20/credit so "
+                 "--max-spend still applies; your Apollo plan may differ.")
+    free_tier = "needs an Apollo account; people search is free, emails spend credits"
+    signup_url = "https://docs.apollo.io/docs/api-pricing"
+    env_keys = ("apollo_api_key",)
+    caveat = ("Off without APOLLO_API_KEY. Asks for at most 25 companies and "
+              "2 people per company per search. Phones and personal emails "
+              "are not requested. Raise --limit and --max-spend together: the "
+              "estimate assumes every seat comes back with an email.")
+
+    def estimate(self, queries):
+        from sellbird.integrations.apollo import estimate_usd
+        return estimate_usd(queries)
+
+    async def fetch(self, client, env, query):
+        from sellbird.integrations.apollo import ApolloError, ApolloStopped, collect
+        try:
+            rows, spent, stop = await collect(
+                client, env["apollo_api_key"], query, self.remaining_budget)
+        except ApolloStopped as exc:
+            raise ProviderExhausted(str(exc)) from None
+        except ApolloError:
+            raise
+        self.last_cost = spent
+        self.stop_reason = stop
+        return [self._to_business(row, query) for row in rows]
+
+    @staticmethod
+    def _to_business(row: dict, query) -> Business:
+        return Business(
+            name=row.get("name") or "",
+            domain=normalize_domain(row.get("domain") or row.get("website") or ""),
+            website=row.get("website") or "",
+            phone=row.get("phone") or "",
+            location=row.get("location") or query.location,
+            category=row.get("category") or "",
+            has_website=bool(row.get("domain") or row.get("website")),
+            external_id=row.get("external_id") or "",
+            source_url=row.get("source_url") or "",
+            provider="apollo",
+            employee_count=row.get("employee_count"),
+            contacts=list(row.get("contacts") or []),
+        )
+
+
 PROVIDERS: dict[str, DiscoveryProvider] = {
     p.key: p for p in (
         OpenStreetMap(),
@@ -1469,6 +1576,7 @@ PROVIDERS: dict[str, DiscoveryProvider] = {
         Serper(),
         ScavioMaps(),
         ScavioSearch(),
+        Apollo(),
     )
 }
 
@@ -1661,7 +1769,14 @@ def build_queries(config, cities: list[str] | None = None,
     radius, not a place name. A ``preset`` (PRESETS) rewrites each industry
     into its search; a non-local one only uses cities you pass.
     """
+    from sellbird.integrations.apollo import employee_ranges
+    from sellbird.search_locale import search_locale
+
     icp = config.icp
+    locale = search_locale(config)
+    titles = tuple(
+        str(t).strip() for t in (getattr(icp, "titles", None) or []) if str(t).strip())
+    ranges = tuple(employee_ranges(getattr(icp, "company_size", "") or ""))
     terms = list(icp.industries) or [config.product.name]
     spec = PRESETS.get(preset) if preset else None
     if spec:
@@ -1684,7 +1799,9 @@ def build_queries(config, cities: list[str] | None = None,
 
     return [
         DiscoveryQuery(term=term, location=place, depth=depth, limit=limit,
-                       coordinate=coords.get(place, ""), preset=preset if spec else "")
+                       coordinate=coords.get(place, ""), preset=preset if spec else "",
+                       language=locale.language, country=locale.country,
+                       titles=titles, employee_ranges=ranges)
         for term in terms
         for place in places
     ]
@@ -1740,7 +1857,7 @@ async def run_discovery(
     if report.estimated_cost > max_spend:
         report.errors.append(
             f"estimated ${report.estimated_cost:.2f} exceeds the ${max_spend:.2f} "
-            f"cap — raise the cap or run fewer queries")
+            f"cap. Raise the cap or run fewer queries")
         report.stopped = "over budget"
         return report
 
@@ -1748,7 +1865,7 @@ async def run_discovery(
     confirmed = await state.confirmed_signal_codes()
     if not confirmed:
         report.errors.append(
-            "no signals confirmed — confirm signals first (dashboard → Signals, "
+            "no signals confirmed. Confirm signals first (dashboard → Signals, "
             "or `sellbird signals --confirm free`) or discovery has nothing to record")
         report.stopped = "no confirmed signals"
         return report
@@ -1832,6 +1949,8 @@ async def run_discovery(
                     if first:
                         seen.add(ident)
                         company_id, is_new = await _upsert(state, biz, query)
+                        if biz.contacts:
+                            await _save_contacts(state, company_id, biz, query)
                         if is_new:
                             report.new_companies += 1
                         else:
@@ -1930,6 +2049,42 @@ async def _upsert(state, biz: Business, query: DiscoveryQuery) -> tuple[str, boo
     return await state.add_company(company), True
 
 
+async def _save_contacts(state, company_id: str, biz: Business, query: DiscoveryQuery) -> None:
+    """Prospects a provider already named, with its email status.
+
+    Sellbird's own statuses are verified / risky / guess / invalid. A person
+    without a first name, last name and title is not stored.
+    """
+    from sellbird.models.prospect import Prospect
+    from sellbird.search_locale import targets_ecuador
+
+    for raw in biz.contacts:
+        if not isinstance(raw, dict):
+            continue
+        prospect = Prospect(
+            company_id=company_id,
+            first_name=str(raw.get("first_name") or ""),
+            last_name=str(raw.get("last_name") or ""),
+            email=str(raw.get("email") or ""),
+            email_status=str(raw.get("email_status") or ""),
+            email_verified=str(raw.get("email_status") or "") == "verified",
+            title=str(raw.get("title") or ""),
+            linkedin_url=str(raw.get("linkedin_url") or ""),
+            seniority=str(raw.get("seniority") or ""),
+            source="apollo",
+            source_url=biz.source_url or "",
+            company=biz.name,
+            company_size=str(biz.employee_count or ""),
+            industry=biz.category or query.term,
+        )
+        if not prospect.is_valid():
+            continue
+        prospect_id = await state.add_prospect(prospect)
+        places = [biz.location, query.location]
+        if targets_ecuador(places, query.country):
+            await state.set_prospect_timezone(prospect_id, "America/Guayaquil")
+
+
 RANK_FIELDS = ("rank", "local_pack_rank", "maps_rank")
 RANK_CODES = ("SERP_RANK", "IN_LOCAL_PACK", "MAPS_RANK")      # same order
 
@@ -1977,6 +2132,8 @@ def _observations(biz: Business, company_id: str, confirmed: set[str],
         add("REVIEW_RATING", num=float(biz.rating))
     if biz.review_count is not None:
         add("REVIEW_COUNT", num=float(biz.review_count))
+    if biz.employee_count is not None:
+        add("EMPLOYEE_COUNT", num=float(biz.employee_count))
     if query is not None and query.preset == "yc":
         # The search matched "backed by Y Combinator" on a page of their own
         # site (third-party sites are filtered out above). Short of reading
@@ -2003,7 +2160,7 @@ def provider_menu(env: dict | None = None) -> list[dict]:
         {
             "key": p.key, "label": p.label, "kind": p.kind, "blurb": p.blurb,
             "cost_note": p.cost_note, "free_tier": p.free_tier,
-            "signup_url": p.signup_url, "caveat": p.caveat,
+            "signup_url": p.signup_url, "signup_tag": tag_for_url(p.signup_url), "caveat": p.caveat,
             "env_keys": [k.upper() for k in p.env_keys],
             "configured": p.configured(env),
             "needs_key": bool(p.env_keys),
