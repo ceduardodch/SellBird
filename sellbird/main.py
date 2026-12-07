@@ -338,6 +338,13 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             # 0. Approval or autopilot, as the config file says now: the
             # dashboard can switch it while Sellbird runs.
             await sync_sending_mode(config, state)
+            from sellbird.lopdp import retention_days
+            keep_days = retention_days(config)
+            if keep_days:
+                removed = await state.purge_unengaged(keep_days)
+                if removed:
+                    logger.info(f"Retention: removed {removed} unengaged contact(s) "
+                                f"older than {keep_days} days.")
 
             # 1. Check quiet hours. With send windows in recipients' own time
             # zones, quiet hours only stop prospecting and writing: a cycle

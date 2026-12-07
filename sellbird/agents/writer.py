@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from sellbird.brain import Brain
 from sellbird.config import EmailRulesError, SellbirdConfig, compliance_of, load_email_rules
+from sellbird.spanish_outreach import angle_instruction, language_block, uses_spanish
 from sellbird.email_style import (
     BREAKUP_MAX_WORDS, FIRST_EMAIL_MAX_WORDS, FOLLOW_UP_MAX_WORDS,
     style_problems, tidy, with_sign_off,
@@ -593,19 +594,13 @@ class Writer:
         if startup is not None:
             facts.extend(startup)
 
-        prompt = self.brain.load_prompt(
-            "writer",
-            product_name=self.config.product.name,
-            product_description=self.config.product.description,
-            product_benefits="\n".join(f"- {b}" for b in self.config.product.key_benefits),
-            product_pricing=self.config.product.pricing,
-            persona_name=self.config.persona.name,
-            persona_company=self.config.persona.company,
-            persona_role=self.config.persona.role,
-            persona_tone=self.config.persona.tone,
-        ) or ""
+        angle = await self._cloud_angle(prospect.company_id)
+        prompt = self._base_prompt(angle) or ""
         if self.skills:
             prompt += "\n\n" + self.skills
+        prompt += self._language_block(angle)
+        if angle and uses_spanish(self.config):
+            facts.append(f"- Cloud signal angle: {angle}. {angle_instruction(angle)}")
         prompt += self._signal_guide("\n".join(facts))
         if startup is not None:
             prompt += self._startup_playbook()
@@ -619,18 +614,35 @@ class Writer:
                 "  structure, what it says about the product, links and subject line.\n"
                 "- Write the actual text (no merge variables: you know their name/company).")
             strict = "- Follow every STRICT EMAIL RULE above that the operator's rules don't replace."
+        elif uses_spanish(self.config):
+            shape = (
+                "- En espanol, de usted, corto.\n"
+                "- Un hecho de los HECHOS, que les cuesta, y una sola pregunta: una llamada de 20 minutos.\n"
+                "- Escriba el texto real, sin variables de combinacion.")
+            strict = "- Siga las reglas en espanol de arriba. Sin exclamaciones y sin raya entre palabras."
         else:
             shape = PERSONAL_SHAPE
             strict = "- Follow every STRICT EMAIL RULE above."
 
+        if uses_spanish(self.config):
+            task_line = ("Escriba UN correo en frio, el primero, para esta persona. "
+                         "En espanol y de usted.")
+            facts_line = ("HECHOS. Todo lo que sabe de ellos. Si no esta aqui, no lo sabe. "
+                          "No invente rondas, conocidos ni cifras:")
+            json_line = 'Devuelva SOLO JSON: {"subject": "...", "body": "..."}'
+        else:
+            task_line = "Write ONE cold email (the very first touch) to this specific person."
+            facts_line = (
+                "FACTS: everything you know about them, gathered from their website and\n"
+                "the web. Every claim about the prospect in your email must come from these\n"
+                "facts. If a fact isn't listed here, you don't know it. Do not invent\n"
+                "funding rounds, mutual contacts, metrics, or anything else:")
+            json_line = 'Return ONLY JSON: {"subject": "...", "body": "..."}'
         prompt += f"""
 
-Write ONE cold email (the very first touch) to this specific person.
+{task_line}
 
-FACTS: everything you know about them, gathered from their website and
-the web. Every claim about the prospect in your email must come from these
-facts. If a fact isn't listed here, you don't know it. Do not invent
-funding rounds, mutual contacts, metrics, or anything else:
+{facts_line}
 {fence(chr(10).join(facts), "prospect research")}
 
 {UNTRUSTED_RULE}
@@ -640,7 +652,7 @@ Requirements:
 {footer_rule(self.config, rules)}
 {strict}{inbox_rule}
 
-Return ONLY JSON: {{"subject": "...", "body": "..."}}"""
+{json_line}"""
 
         result = await self.brain.think_json(
             prompt, session_id="sellbird-writer",
@@ -653,6 +665,44 @@ Return ONLY JSON: {{"subject": "...", "body": "..."}}"""
         if not subject or not body:
             return None
         return {"subject": subject[:120], "body": body[:2000]}
+
+    def _base_prompt(self, angle: str) -> str:
+        """English writer prompt, or the Spanish one when this campaign is es."""
+        spanish = uses_spanish(self.config)
+        return self.brain.load_prompt(
+            "writer_es" if spanish else "writer",
+            product_name=self.config.product.name,
+            product_description=self.config.product.description,
+            product_benefits="\n".join(f"- {b}" for b in self.config.product.key_benefits),
+            product_pricing=self.config.product.pricing,
+            persona_name=self.config.persona.name,
+            persona_company=self.config.persona.company,
+            persona_role=self.config.persona.role,
+            persona_tone=self.config.persona.tone,
+            cloud_angle=angle_instruction(angle or "generic") if spanish else "",
+        )
+
+    def _language_block(self, angle: str) -> str:
+        if not uses_spanish(self.config):
+            return ""
+        return language_block(angle or "generic")
+
+    async def _cloud_angle(self, company_id) -> str:
+        """The Spanish cloud angle for this company, or "" on an English campaign."""
+        from sellbird.spanish_outreach import cloud_angle
+        if not uses_spanish(self.config):
+            return ""
+        if not company_id:
+            return "generic"
+        lookup = getattr(self.state, "get_observations", None)
+        if lookup is None:
+            return "generic"
+        try:
+            rows = await lookup(company_id=company_id, latest_only=True, limit=500)
+        except Exception:
+            return "generic"
+        nums = {r.get("signal_code"): r.get("value_num") for r in rows or []}
+        return cloud_angle(nums)
 
     def _sequence_length(self) -> int:
         """How many emails a sequence has (writer.sequence_length; no upper limit)."""
@@ -672,7 +722,17 @@ Return ONLY JSON: {{"subject": "...", "body": "..."}}"""
             for p in prospects[:5]  # Show sample for context
         )
         inbox_batch = all(p.is_company_inbox for p in prospects)
-        if inbox_batch:
+        if uses_spanish(self.config) and inbox_batch:
+            merge_rule = (
+                "- Buzon general de la empresa, sin nombre de persona. Salude con 'Estimados'\n"
+                "  y use {{company}}. Nunca {{first_name}}. Espanol, de usted."
+            )
+        elif uses_spanish(self.config):
+            merge_rule = (
+                "- Espanol, de usted. Use {{first_name}}, {{company}} y {{title}}.\n"
+                "  El correo 1 usa el angulo de nube de arriba y pide una llamada de 20 minutos."
+            )
+        elif inbox_batch:
             merge_rule = (
                 "- These go to each company's general inbox, so no names are known.\n"
                 "  Use {{company}} as the merge variable in every email and NEVER\n"
@@ -685,17 +745,9 @@ Return ONLY JSON: {{"subject": "...", "body": "..."}}"""
                 "  these prospects' industry or role (use the notes above)."
             )
 
-        prompt = self.brain.load_prompt(
-            "writer",
-            product_name=self.config.product.name,
-            product_description=self.config.product.description,
-            product_benefits="\n".join(f"- {b}" for b in self.config.product.key_benefits),
-            product_pricing=self.config.product.pricing,
-            persona_name=self.config.persona.name,
-            persona_company=self.config.persona.company,
-            persona_role=self.config.persona.role,
-            persona_tone=self.config.persona.tone,
-        )
+        angles = [await self._cloud_angle(p.company_id) for p in prospects]
+        angle = angles[0] if angles and len(set(angles)) == 1 else ("generic" if uses_spanish(self.config) else "")
+        prompt = self._base_prompt(angle)
 
         if not prompt:
             prompt = f"""You are {self.config.persona.name}, {self.config.persona.role} at {self.config.persona.company}.
@@ -708,6 +760,7 @@ Pricing: {self.config.product.pricing}"""
 
         if self.skills:
             prompt += "\n\n" + self.skills
+        prompt += self._language_block(angle)
         prompt += self._signal_guide(prospect_summary)
         # One template goes to the whole batch: founder framing only when
         # every prospect in it is a startup.
@@ -732,6 +785,13 @@ Pricing: {self.config.product.pricing}"""
             style = ""
             strict = ("- Follow every rule in the STRICT EMAIL RULES above that the operator's\n"
                       "  rules don't replace.")
+        elif uses_spanish(self.config):
+            shape = (
+                "- Correo 1: el hecho de la nube y una llamada de 20 minutos.\n"
+                "- Cada seguimiento trae un punto nuevo, en espanol y de usted.\n"
+                "- El ultimo cierra en una o dos frases y deja la llamada abierta. Sin culpa.")
+            style = "\n- Asuntos en minusculas, de 2 a 5 palabras."
+            strict = "- Siga las reglas en espanol de arriba."
         else:
             shape, style = sequence_shape(length), "\n" + SEQUENCE_STYLE
             strict = "- Follow every rule in the STRICT EMAIL RULES above. No exceptions."
@@ -739,9 +799,18 @@ Pricing: {self.config.product.pricing}"""
         example = ",\n".join(
             f'  {{"step": {n}, "subject": "...", "body": "...", "delay_days": {follow_up_delay(n)}}}'
             for n in range(1, length + 1))
+        if uses_spanish(self.config):
+            seq_line = (f"Escriba una secuencia de exactamente {length} correos en frio, "
+                        "en espanol y de usted, para personas como estas:")
+            seq_return = f"Devuelva SOLO un arreglo JSON de {length} elementos (sin markdown ni comentarios):"
+        else:
+            seq_line = (f"Write a cold outreach sequence of exactly {length} email"
+                        f"{'' if length == 1 else 's'} for prospects like these:")
+            seq_return = (f"Return ONLY a JSON array of {length} item"
+                          f"{'' if length == 1 else 's'} (no markdown fences, no commentary):")
         prompt += f"""
 
-Write a cold outreach sequence of exactly {length} email{"" if length == 1 else "s"} for prospects like these:
+{seq_line}
 {fence(prospect_summary, "sample prospects")}
 
 {UNTRUSTED_RULE}
@@ -752,7 +821,7 @@ Requirements:
 {footer_rule(self.config, rules)}
 {strict}
 
-Return ONLY a JSON array of {length} item{"" if length == 1 else "s"} (no markdown fences, no commentary):
+{seq_return}
 [
 {example}
 ]"""

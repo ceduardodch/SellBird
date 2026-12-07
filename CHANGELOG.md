@@ -9,10 +9,17 @@ minor versions can still change behaviour.
 
 ### Added
 
-- **Optional CLI fallback.** `llm.providers` or `SELLBIRD_LLM_PROVIDERS`
-  (for example `claude,codex`) retries the same request on the next CLI
-  when the first hits a usage limit, rate limit, quota or auth error, and
-  logs which one answered. Unset, Sellbird still uses only `brain.provider`.
+- **Spanish outreach when the campaign language is Spanish.** `prompts/writer_es.md`
+  and a cloud angle from `ON_AWS`, `ON_AZURE`, `ON_GCP`, `ON_DATADOG` and
+  `NO_CLOUD` tell the writer to use Ecuadorian professional Spanish, "usted",
+  and one ask: a 20 minute call. English campaigns keep the English prompt.
+- **LOPDP footer, corporate contacts and retention.** With `compliance.lopdp.enabled`,
+  cold email gains a Spanish notice (sender, data source, legitimate interest,
+  reply BAJA, optional link). Opt-outs still land on the suppression list, which
+  blocks later sends. Each new contact records `data_origin` and the day it was
+  stored. `retention_days` deletes unengaged contacts older than that, and leaves
+  the suppression list alone. `corporate_only` refuses free-mail addresses and
+  contacts with no title. Approval stays on. Nothing here sends by itself.
 - **Apollo.io as a discovery provider.** `sellbird discover --provider apollo`
   searches companies by location, industry and employee count, then decision
   makers by the ICP titles, and stores Apollo's work email with Sellbird's

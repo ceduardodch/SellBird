@@ -9,11 +9,11 @@ persona:
   role: "Cloud advisor"
   email: "alex@nubelar.example"
   linkedin: ""
-  tone: "professional, consultative, confident"
+  tone: "profesional, neutro, siempre de usted"
 
 product:
   name: "Nubelar Cloud"
-  description: "Managed AWS, Microsoft Azure and Datadog for mid-size companies"
+  description: "Operacion de AWS, Microsoft Azure y Datadog para empresas medianas en Ecuador"
   pricing: "Monthly retainer"
   key_benefits:
     - "A named engineer on the account"
@@ -22,11 +22,11 @@ product:
   objection_responses: {}
   offer:
     primary: "Managed cloud operations"
-    entry: "A written review of one production account"
+    entry: "una llamada de 20 minutos para ver la operacion"
     goal: "book_call"
     booking_method: "suggest_times"
     booking_url: ""
-    meeting_duration: "30 minutes"
+    meeting_duration: "20 minutes"
     meeting_owner: "Alex"
 
 icp:
@@ -61,10 +61,20 @@ channels:
       weekdays_only: true
       recipient_timezone: true
 
-# Claude first. Codex answers the same request if Claude is out of plan,
-# rate-limited, or not signed in. Swap the list to prefer ChatGPT.
-llm:
-  providers: [claude, codex]
+compliance:
+  postal_address: "Quito, Ecuador"
+  # Reply BAJA. A link, if you have one, goes in lopdp.opt_out_url, not here.
+  opt_out_line: "Si no desea mas correos, responda BAJA."
+  lopdp:
+    enabled: true
+    legal_name: "Nubelar SAS"
+    tax_id: ""                  # the operator's tax id, in their private config
+    city: "Quito"
+    data_source: "un proveedor de datos B2B y el sitio publico de la empresa"
+    basis: "el interes legitimo de escribirle por su cargo sobre servicios de nube"
+    opt_out_url: "https://nubelar.example/baja"
+    corporate_only: true
+    retention_days: 365
 
 usage:
   max_daily_claude_percent: 80
