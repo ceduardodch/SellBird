@@ -61,6 +61,11 @@ channels:
       weekdays_only: true
       recipient_timezone: true
 
+# Claude first. Codex answers the same request if Claude is out of plan,
+# rate-limited, or not signed in. Swap the list to prefer ChatGPT.
+llm:
+  providers: [claude, codex]
+
 usage:
   max_daily_claude_percent: 80
   heartbeat_interval_minutes: 15

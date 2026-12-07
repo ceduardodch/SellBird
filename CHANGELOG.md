@@ -9,6 +9,10 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Optional CLI fallback.** `llm.providers` or `SELLBIRD_LLM_PROVIDERS`
+  (for example `claude,codex`) retries the same request on the next CLI
+  when the first hits a usage limit, rate limit, quota or auth error, and
+  logs which one answered. Unset, Sellbird still uses only `brain.provider`.
 - **Apollo.io as a discovery provider.** `sellbird discover --provider apollo`
   searches companies by location, industry and employee count, then decision
   makers by the ICP titles, and stores Apollo's work email with Sellbird's

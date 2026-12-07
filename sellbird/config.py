@@ -721,6 +721,31 @@ class UsageConfig(BaseModel):
 BRAIN_PROVIDERS = ("claude", "codex")
 CODEX_REASONING_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
 
+
+def _normalize_providers(value) -> list[str]:
+    """``claude,codex`` or a YAML list. Empty means "no order configured"."""
+    if value is None or value == "":
+        return []
+    if isinstance(value, str):
+        items = [part.strip() for part in value.split(",")]
+    elif isinstance(value, list):
+        items = value
+    else:
+        raise ValueError("providers must be a list, such as [claude, codex].")
+    order = []
+    for item in items:
+        name = str(item or "").strip().lower()
+        if not name:
+            continue
+        if name not in BRAIN_PROVIDERS:
+            raise ValueError(
+                f"'{name}' is not a supported brain provider. "
+                f"Use one of: {', '.join(BRAIN_PROVIDERS)}."
+            )
+        if name not in order:
+            order.append(name)
+    return order
+
 # Model names are passed to a CLI, so they must look like a model name and
 # never like a flag ("-x") or anything a shell would treat specially.
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,127}$")
@@ -730,14 +755,22 @@ class BrainConfig(BaseModel):
     """Which subscription Sellbird thinks with.
 
     ``claude`` (default) runs Claude Code headless on your Claude plan.
-    ``codex`` runs Codex on your ChatGPT plan. There is never an automatic
-    fallback between them, and an explicit ``model`` only affects Sellbird —
-    your own Claude Code / Codex settings are never read or changed.
+    ``codex`` runs Codex on your ChatGPT plan. ``providers`` empty means that
+    one CLI only. A list, usually copied from ``llm.providers``, retries the
+    same request on the next CLI after a usage limit, rate limit, quota or
+    auth failure. An explicit ``model`` only affects Sellbird — your own
+    Claude Code / Codex settings are never read or changed.
     """
 
     provider: str = "claude"
     model: str = ""  # empty = the provider's own default
     reasoning_effort: str = ""  # codex only; empty = model default
+    providers: list[str] = []
+
+    @field_validator("providers", mode="before")
+    @classmethod
+    def _valid_providers(cls, v) -> list[str]:
+        return _normalize_providers(v)
 
     @field_validator("provider", mode="before")
     @classmethod
@@ -927,6 +960,23 @@ class WebhookConfig(BaseModel):
     events: list[str] = []
 
 
+class LlmConfig(BaseModel):
+    """Which CLIs may answer, in order.
+
+    Empty keeps ``brain.provider`` alone. ``[claude, codex]`` tries Codex
+    when Claude hits a usage limit, rate limit, quota or auth error, and
+    the other way around when Codex is first. ``SELLBIRD_LLM_PROVIDERS``
+    overrides this at process start.
+    """
+
+    providers: list[str] = []
+
+    @field_validator("providers", mode="before")
+    @classmethod
+    def _valid_providers(cls, v) -> list[str]:
+        return _normalize_providers(v)
+
+
 class SellbirdConfig(BaseModel):
     persona: PersonaConfig
     product: ProductConfig
@@ -934,6 +984,7 @@ class SellbirdConfig(BaseModel):
     channels: ChannelsConfig = ChannelsConfig()
     usage: UsageConfig = UsageConfig()
     brain: BrainConfig = BrainConfig()
+    llm: LlmConfig = LlmConfig()
     compliance: ComplianceConfig = ComplianceConfig()
     writer: WriterConfig = WriterConfig()
     handoff: HandoffConfig = HandoffConfig()
@@ -944,6 +995,12 @@ class SellbirdConfig(BaseModel):
     # The file it was loaded from, so a running Sellbird can re-read the
     # sending mode from that same file (refresh_sending_mode).
     _source_path: str | None = PrivateAttr(default=None)
+
+    @model_validator(mode="after")
+    def _copy_llm_providers(self):
+        if self.llm.providers:
+            self.brain.providers = list(self.llm.providers)
+        return self
 
 
 class EnvConfig(BaseModel):
@@ -1078,17 +1135,29 @@ def load_brain_config(config_path: str | None = None) -> BrainConfig:
         return BrainConfig()
     except (yaml.YAMLError, OSError) as e:
         raise ConfigError(f"Could not read the brain settings in {config_path}: {e}")
-    section = data.get("brain") if isinstance(data, dict) else None
-    if section is None:
+    if not isinstance(data, dict):
         return BrainConfig()
-    if not isinstance(section, dict):
+    section = data.get("brain")
+    if section is None:
+        brain = BrainConfig()
+    elif not isinstance(section, dict):
         raise ConfigError(f"'brain' in {config_path} must be a mapping.")
-    try:
-        return BrainConfig(**section)
-    except ValidationError as e:
-        raise ConfigError(
-            f"Invalid brain settings in {config_path}:\n{_format_validation_error(e)}"
-        )
+    else:
+        try:
+            brain = BrainConfig(**section)
+        except ValidationError as e:
+            raise ConfigError(
+                f"Invalid brain settings in {config_path}:\n{_format_validation_error(e)}"
+            )
+    llm = data.get("llm")
+    if isinstance(llm, dict) and llm.get("providers"):
+        try:
+            brain.providers = LlmConfig(providers=llm.get("providers")).providers
+        except ValidationError as e:
+            raise ConfigError(
+                f"Invalid llm settings in {config_path}:\n{_format_validation_error(e)}"
+            )
+    return brain
 
 
 def load_env() -> EnvConfig:

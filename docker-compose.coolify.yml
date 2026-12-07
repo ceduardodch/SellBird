@@ -1,0 +1,88 @@
+# Coolify (or any reverse proxy) stack. Not the local Linux compose file:
+# that one is docker-compose.yml and binds the dashboard to the host loopback.
+# Keys are interpolated from the environment Coolify injects. None are committed.
+services:
+  sellbird:
+    build:
+      context: .
+      dockerfile: Dockerfile.coolify
+      args:
+        SELLBIRD_UID: ${SELLBIRD_UID:-1000}
+        SELLBIRD_GID: ${SELLBIRD_GID:-1000}
+    restart: unless-stopped
+    init: true
+    shm_size: "1gb"
+    expose:
+      - "8080"
+    ports:
+      - "${SELLBIRD_PUBLISH_PORT:-8080}:8080"
+    environment:
+      SELLBIRD_HOME: /var/lib/sellbird
+      SELLBIRD_AUTOSTART: ${SELLBIRD_AUTOSTART:-1}
+      SELLBIRD_LLM_PROVIDERS: ${SELLBIRD_LLM_PROVIDERS:-claude,codex}
+      CODEX_HOME: /home/sellbird/.codex
+      APOLLO_API_KEY: ${APOLLO_API_KEY:-}
+      GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+      GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      IMAP_HOST: ${IMAP_HOST:-}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      IMAP_USERNAME: ${IMAP_USERNAME:-}
+      IMAP_PASSWORD: ${IMAP_PASSWORD:-}
+      M365_CLIENT_ID: ${M365_CLIENT_ID:-}
+      M365_TENANT_ID: ${M365_TENANT_ID:-}
+      INSTANTLY_API_KEY: ${INSTANTLY_API_KEY:-}
+      LINKEDIN_EMAIL: ${LINKEDIN_EMAIL:-}
+      LINKEDIN_PASSWORD: ${LINKEDIN_PASSWORD:-}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      REOON_API_KEY: ${REOON_API_KEY:-}
+      ZEROBOUNCE_API_KEY: ${ZEROBOUNCE_API_KEY:-}
+      HUNTER_API_KEY: ${HUNTER_API_KEY:-}
+      HUNTER_MONTHLY_SEARCHES: ${HUNTER_MONTHLY_SEARCHES:-25}
+      PRECLEARED_API_KEY: ${PRECLEARED_API_KEY:-}
+      TRULYINBOX_API_KEY: ${TRULYINBOX_API_KEY:-}
+      TRULYINBOX_WORKSPACE_ID: ${TRULYINBOX_WORKSPACE_ID:-}
+      DATAFORSEO_LOGIN: ${DATAFORSEO_LOGIN:-}
+      DATAFORSEO_PASSWORD: ${DATAFORSEO_PASSWORD:-}
+      DATAFORSEO_SANDBOX: ${DATAFORSEO_SANDBOX:-}
+      SERPER_API_KEY: ${SERPER_API_KEY:-}
+      REDDIT_CLIENT_ID: ${REDDIT_CLIENT_ID:-}
+      REDDIT_CLIENT_SECRET: ${REDDIT_CLIENT_SECRET:-}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      SCAVIO_API_KEY: ${SCAVIO_API_KEY:-}
+      TINYFISH_API_KEY: ${TINYFISH_API_KEY:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
+      SELLBIRD_WEBHOOK_SECRET: ${SELLBIRD_WEBHOOK_SECRET:-}
+    volumes:
+      - sellbird-data:/var/lib/sellbird
+      - sellbird-claude:/home/sellbird/.claude
+      - sellbird-codex:/home/sellbird/.codex
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=8).close()",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  sellbird-data:
+  sellbird-claude:
+  sellbird-codex:

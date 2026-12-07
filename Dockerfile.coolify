@@ -1,0 +1,84 @@
+# Production image for Coolify. The repo's Dockerfile and docker-compose.yml
+# stay the Linux host-network setup (loopback only, checkout bind-mounted).
+# This image publishes port 8080, keeps SQLite and config on /var/lib/sellbird,
+# and keeps Claude and Codex logins on their own volumes.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    SELLBIRD_HOME=/var/lib/sellbird \
+    PYTHONPATH=/app \
+    CODEX_HOME=/home/sellbird/.codex \
+    PATH="/home/sellbird/.local/bin:/usr/local/bin:${PATH}" \
+    SELLBIRD_AUTOSTART=1
+
+ARG NODE_VERSION=20.19.5
+ARG CODEX_VERSION=0.159.3
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        bash curl ca-certificates tini gosu nginx xz-utils libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG TARGETARCH
+RUN arch="${TARGETARCH:-amd64}" \
+    && case "$arch" in \
+         amd64) nodearch=x64 ;; \
+         arm64) nodearch=arm64 ;; \
+         *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${nodearch}.tar.xz" \
+        | tar -xJ -C /usr/local --strip-components=1 \
+    && node --version && npm --version
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt \
+    && playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/* /root/.cache \
+    && npm install -g "@openai/codex@${CODEX_VERSION}" \
+    && npm cache clean --force \
+    && bash -c "set -o pipefail; CODEX_HOME=/tmp/codex-version-check codex --version | grep -F '${CODEX_VERSION}'"
+
+ARG SELLBIRD_UID=1000
+ARG SELLBIRD_GID=1000
+RUN test "$SELLBIRD_UID" -gt 0 && test "$SELLBIRD_GID" -gt 0 \
+    && groupadd --gid "$SELLBIRD_GID" sellbird \
+    && useradd --create-home --uid "$SELLBIRD_UID" --gid "$SELLBIRD_GID" sellbird \
+    && mkdir -p /var/lib/sellbird/data /home/sellbird/.claude /home/sellbird/.codex \
+         /opt/sellbird/seed /tmp/nginx-body /tmp/nginx-proxy \
+    && chown -R sellbird:sellbird /var/lib/sellbird /home/sellbird /ms-playwright
+
+# No pyproject.toml in the image: Sellbird would treat /app as a checkout and
+# the dashboard would wait forever for a virtualenv that this image does not use.
+COPY --chown=sellbird:sellbird sellbird/ /app/sellbird/
+COPY sellbird.yaml .env.example /opt/sellbird/seed/
+COPY prompts/ /opt/sellbird/seed/prompts/
+COPY skills/ /opt/sellbird/seed/skills/
+COPY deploy/coolify/nginx.conf /opt/sellbird/nginx.conf
+COPY deploy/coolify/entrypoint.sh /opt/sellbird/entrypoint.sh
+RUN chmod 755 /opt/sellbird/entrypoint.sh \
+    && nginx -t -c /opt/sellbird/nginx.conf
+
+USER sellbird
+# Claude Code CLI, as the runtime user, so the binary lands in ~/.local.
+# Fail the build if the installer or Sellbird's isolation check fails.
+RUN installer="$(mktemp)" \
+    && curl -fsSL https://claude.ai/install.sh -o "$installer" \
+    && bash "$installer" \
+    && rm "$installer" \
+    && python -c "from sellbird.claude_runtime import check_cli; print(check_cli())" \
+    && command -v codex \
+    && codex --version
+
+USER root
+EXPOSE 8080
+STOPSIGNAL SIGTERM
+
+# There is no /health route. GET / is the public HTML shell (no data, no token).
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=8).close()"
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/opt/sellbird/entrypoint.sh"]

@@ -2,14 +2,17 @@
 
 Runs on the operator's Claude subscription (Claude Code headless, the
 default) or, when ``brain.provider: codex`` is configured, their ChatGPT
-subscription through an isolated Codex runtime (see sellbird/codex.py). The
-provider is fixed per Brain; a failing provider never falls back to the
-other one.
+subscription through an isolated Codex runtime (see sellbird/codex.py).
+With one provider, a failure stays on that provider. With
+``llm.providers`` or ``SELLBIRD_LLM_PROVIDERS`` set to more than one, a
+usage limit, rate limit, quota or auth failure retries the same request
+on the next CLI.
 """
 
 import asyncio
 import json
 import logging
+import os
 import re
 import time
 from pathlib import Path
@@ -41,6 +44,53 @@ _NON_RETRYABLE_PATTERNS = (
 
 
 PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex"}
+# A failed call is retried on the next configured CLI only for these.
+# Timeouts, isolation failures and bad replies stay on the provider that
+# produced them.
+FALLBACK_KINDS = frozenset({"auth", "usage_limit", "rate_limit", "quota", "unavailable"})
+LLM_PROVIDERS_ENV = "SELLBIRD_LLM_PROVIDERS"
+
+
+def classify_failure(text: str, kind: str = "") -> str:
+    """Map a CLI error onto a fallback kind, or "" when it should not switch."""
+    if kind in FALLBACK_KINDS:
+        return kind
+    low = (text or "").lower()
+    if any(s in low for s in ("usage limit", "usage_limit", "hit your limit", "out of extra usage")):
+        return "usage_limit"
+    if any(s in low for s in ("rate limit", "rate_limit", "too many requests", "overloaded")):
+        return "rate_limit"
+    if "quota" in low:
+        return "quota"
+    if any(s in low for s in _NON_RETRYABLE_PATTERNS) or "no codex login" in low or "not logged in" in low:
+        return "auth"
+    if "not found" in low:
+        return "unavailable"
+    return ""
+
+
+def resolve_provider_order(config, env=None) -> list[str]:
+    """``SELLBIRD_LLM_PROVIDERS`` wins, then ``config.providers``, else the one provider."""
+    from sellbird.config import BRAIN_PROVIDERS
+
+    source = os.environ if env is None else env
+    raw = (source.get(LLM_PROVIDERS_ENV) or "").strip()
+    if raw:
+        names = [part.strip().lower() for part in raw.split(",") if part.strip()]
+    elif getattr(config, "providers", None):
+        names = [str(part).strip().lower() for part in config.providers if str(part).strip()]
+    else:
+        return [config.provider]
+    bad = [name for name in names if name not in BRAIN_PROVIDERS]
+    if bad:
+        raise ValueError(
+            f"Unknown provider(s): {', '.join(bad)}. Use claude and/or codex."
+        )
+    order = []
+    for name in names:
+        if name not in order:
+            order.append(name)
+    return order or [config.provider]
 
 # Settings key holding the brain's last health transition, for `sellbird
 # status` and the dashboard: {"provider", "status": "ok"|"paused", "reason",
@@ -97,7 +147,7 @@ def _read_knowledge(folder: str, name: str) -> str:
 
 
 class Brain:
-    def __init__(self, state: StateManager, brain_config=None, transport=None):
+    def __init__(self, state: StateManager, brain_config=None, transport=None, *, _child: bool = False):
         """``transport``, when given, replaces the Claude and Codex CLIs: an
         ``async transport(prompt, *, agent, task, timeout, expect_json) -> str``
         that returns the model's text ("" on failure). It may carry a
@@ -124,6 +174,9 @@ class Brain:
         self._usage_limited_until = 0.0
         self._usage_pause_recorded = False
         self._status_synced = False
+        self.failure_kind = ""
+        self._children = []
+        self.provider_order = [self.provider]
         if self.provider == "codex":
             from sellbird.codex import CodexClient, CodexQuotaClient
             self.codex = CodexClient(
@@ -134,14 +187,38 @@ class Brain:
             # Lazy import avoids a cycle (quota -> usage -> state).
             from sellbird.integrations.quota import QuotaClient
             self.quota = QuotaClient()
+        if not _child and self.transport is None:
+            from sellbird.config import BrainConfig
+
+            self.provider_order = resolve_provider_order(self.config)
+            if len(self.provider_order) > 1:
+                self._children = [
+                    Brain(
+                        state,
+                        BrainConfig(
+                            provider=name,
+                            model=self.config.model if name == self.config.provider else "",
+                            reasoning_effort=self.config.reasoning_effort if name == "codex" else "",
+                        ),
+                        _child=True,
+                    )
+                    for name in self.provider_order
+                ]
 
     @property
     def provider_label(self) -> str:
+        if self._children:
+            return ", then ".join(child.provider_label for child in self._children)
         return PROVIDER_LABELS[self.provider]
 
     @property
     def paused_reason(self) -> str:
         """Why calls are currently being skipped ("" when they aren't)."""
+        if self._children:
+            reasons = [child.paused_reason for child in self._children]
+            if any(not reason for reason in reasons):
+                return ""
+            return reasons[0]
         transport_paused = str(getattr(self.transport, "paused_reason", "") or "") \
             if self.transport is not None else ""
         if transport_paused:
@@ -166,6 +243,14 @@ class Brain:
         PROVIDER_RECHECK_SECONDS, so a persistent problem doesn't start
         runtimes every heartbeat.
         """
+        if self._children:
+            problems = []
+            for child in self._children:
+                problem = await child.preflight()
+                if not problem:
+                    return ""
+                problems.append(f"{child.provider_label}: {problem}")
+            return " ".join(problems)
         if self.provider != "codex":
             return await self._claude_preflight()
         from sellbird.codex import CodexError
@@ -282,15 +367,79 @@ class Brain:
         agent: str = "",
         task: str = "",
     ) -> str:
+        """Send a prompt and return the response.
+
+        One provider keeps the historical behaviour. Several providers retry
+        the same prompt on the next CLI when the failure is a usage limit,
+        rate limit, quota error, missing CLI or auth error.
+        """
+        if not self._children:
+            return await self._think_active(
+                prompt, session_id=session_id, expect_json=expect_json,
+                timeout=timeout, max_retries=max_retries, agent=agent, task=task,
+            )
+        for index, child in enumerate(self._children):
+            if child.paused_reason:
+                child.failure_kind = classify_failure(child.paused_reason)
+                if child.failure_kind not in FALLBACK_KINDS:
+                    self.failure_kind = child.failure_kind
+                    return ""
+                if index + 1 == len(self._children):
+                    self.failure_kind = child.failure_kind
+                    return ""
+                logger.warning(
+                    "Brain: %s is paused (%s); retrying the same request with %s.",
+                    child.provider_label, child.failure_kind,
+                    self._children[index + 1].provider_label,
+                )
+                continue
+            text = await child._think_active(
+                prompt, session_id=session_id, expect_json=expect_json,
+                timeout=timeout, max_retries=max_retries, agent=agent, task=task,
+            )
+            if text:
+                if index:
+                    logger.info(
+                        "Brain used %s for this request after %s failed (%s).",
+                        child.provider_label,
+                        self._children[index - 1].provider_label,
+                        self._children[index - 1].failure_kind or "error",
+                    )
+                self.failure_kind = ""
+                return text
+            if child.failure_kind not in FALLBACK_KINDS:
+                self.failure_kind = child.failure_kind
+                return ""
+            if index + 1 < len(self._children):
+                logger.warning(
+                    "Brain: %s failed (%s); retrying the same request with %s.",
+                    child.provider_label, child.failure_kind,
+                    self._children[index + 1].provider_label,
+                )
+        self.failure_kind = self._children[-1].failure_kind
+        return ""
+
+    async def _think_active(
+        self,
+        prompt: str,
+        session_id: str | None = None,
+        expect_json: bool = False,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        agent: str = "",
+        task: str = "",
+    ) -> str:
         """Send a prompt to the configured provider and return the response.
 
         Retries transient failures with exponential backoff and enforces a
         hard timeout so a hung CLI call can never stall the heartbeat.
         Returns "" on unrecoverable failure (callers already handle empty).
+        ``failure_kind`` says whether a fallback may retry the prompt.
 
         ``agent``/``task`` label the call in the usage_events ledger so the
         dashboard can attribute tokens and cost to specific work.
         """
+        self.failure_kind = ""
         if self.transport is not None:
             return await self._think_transport(prompt, expect_json=expect_json,
                                                timeout=timeout, agent=agent, task=task)
@@ -389,6 +538,7 @@ class Brain:
                             "Non-retryable Claude error (auth). "
                             "Run 'claude login' and restart Sellbird."
                         )
+                        self.failure_kind = "auth"
                         return ""
                     continue  # retry transient failures
 
@@ -413,6 +563,7 @@ class Brain:
                     # other transient failure.
                     logger.error(f"Claude reported an error: {response[:300]}")
                     last_error = response
+                    self.failure_kind = classify_failure(response)
                     continue
 
                 logger.debug(f"Brain response: {response[:200]}...")
@@ -422,6 +573,7 @@ class Brain:
                 logger.error(
                     "Claude CLI not found. Install it: https://code.claude.com/docs/en/setup"
                 )
+                self.failure_kind = "unavailable"
                 return ""  # not retryable
             except asyncio.CancelledError:
                 # Shutting down — kill the child so it doesn't orphan
@@ -440,6 +592,8 @@ class Brain:
             f"Brain call failed after {max_retries + 1} attempts. "
             f"Last error: {str(last_error)[:200]}"
         )
+        if not self.failure_kind:
+            self.failure_kind = classify_failure(str(last_error))
         return ""
 
     async def _think_codex(
@@ -459,6 +613,7 @@ class Brain:
             # Known not to work until the operator acts (or the limit
             # resets): don't start a runtime per call.
             logger.debug(f"Codex call skipped: {paused}")
+            self.failure_kind = classify_failure(paused)
             return ""
         logger.debug(f"Brain call via Codex (label={session_id})")
         last_error = ""
@@ -482,6 +637,7 @@ class Brain:
                     logger.warning(f"Codex call failed: {e}")
                     continue
                 logger.error(f"Codex call failed: {e}")
+                self.failure_kind = classify_failure(str(e), e.kind)
                 if e.kind in _PERSISTENT_CODEX_KINDS:
                     await self._mark_unavailable(e)
                 elif e.kind == "usage_limit":
@@ -512,6 +668,8 @@ class Brain:
             f"Codex call failed after {max_retries + 1} attempts. "
             f"Last error: {last_error[:200]}"
         )
+        if not self.failure_kind:
+            self.failure_kind = classify_failure(last_error)
         return ""
 
     async def _record_codex_usage(self, result, agent: str, task: str, label: str):
@@ -671,7 +829,13 @@ class Brain:
         against max_percent so Sellbird always leaves the remainder for the
         user's own interactive work. Fallback when those are unavailable:
         Sellbird's own call counter for this provider against max_daily_calls.
+        With more than one provider, any one that still has room is enough.
         """
+        if self._children:
+            for child in self._children:
+                if await child.is_within_budget(max_daily_calls, max_percent=max_percent):
+                    return True
+            return False
         await self._expire_usage_pause()
         if time.monotonic() < self._usage_limited_until:
             # Codex said the plan is out of usage: an unreadable quota must

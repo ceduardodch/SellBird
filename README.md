@@ -129,7 +129,7 @@ cd sellbird
 claude
 ```
 
-Then say **"set up Sellbird for me"**. The repo's `CLAUDE.md` turns Claude Code into the setup guide: it checks where you are, installs what's missing, asks what it needs and trains Sellbird on your product.
+Then say **"set up Sellbird for me"**. On this fork, read `AGENTS.md` and `docs/btob/` first. The product guide (install, dashboard, signals) is in this README and in `docs/`.
 
 ### Or do it yourself
 
