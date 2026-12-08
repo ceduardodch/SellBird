@@ -1,4 +1,4 @@
-# After the test workflow succeeds on a push to main, build the Coolify image,
+# After the Linux tests succeed on a push to main, build the Coolify image,
 # prove the dashboard answers, then POST the deploy webhook.
 # A 301 from Cloudflare must not count as success: curl follows it with -L
 # and --post301 so the POST is not turned into a GET, prints the final status,
@@ -9,6 +9,7 @@ on:
   workflow_run:
     workflows: ["tests"]
     types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
