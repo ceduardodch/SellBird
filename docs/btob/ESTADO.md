@@ -16,3 +16,5 @@ Actualiza este archivo al cerrar cada sesión de trabajo.
 **Actualizaciones del proyecto original:** el 7 de diciembre, `origin/main` en `df8ff16` incluía `upstream/main` en `6b118c6` y tenía ocho commits adicionales. El proceso para futuras actualizaciones está en [UPSTREAM.md](UPSTREAM.md).
 
 **Siguiente:** incorporar los formularios de redes como conectores de entrada de la fase 3, usando el flujo de leads existente.
+
+**Fase 3, primer conector:** la rama de fase 3 añade la consulta de formularios instantáneos de Meta con alcance por ID, referencias de campaña y deduplicación. Las respuestas conservan la revisión manual. Falta comprobar un formulario real de prueba y completar los conectores de LinkedIn y Google Ads.

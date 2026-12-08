@@ -54,6 +54,8 @@ Los logins no son variables: Claude queda en `/home/sellbird/.claude` y Codex en
 
 ## Menciones, LinkedIn, crawl y SMS
 
+`META_LEAD_PAGE_TOKEN` permite leer formularios de Meta. Activa la consulta automática con `inbound.meta.enabled` y declara sus IDs en `inbound.meta.form_ids`. El [flujo de leads](../inbound-leads.md#meta-instant-forms) explica la prueba manual y la aprobación de respuestas.
+
 `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `YOUTUBE_API_KEY`.
 
 `LINKEDIN_EMAIL`, `LINKEDIN_PASSWORD`.

@@ -6,10 +6,10 @@ Leads that come to you: someone filled in a form on your site, or asked to hear 
 
 You run Sellbird on your own computer. It has no public address and it is not always on. So it can do anything where it reaches out or checks in, and nothing that the outside world has to reach.
 
-- **It can** read an inbox, be handed a lead by your agent, and take one from the command line.
+- **It can** read an inbox, check selected Meta Instant Forms, be handed a lead by your agent, and take one from the command line.
 - **It cannot** host a form, a landing page or a booking page. Keep the form tool you already have.
 
-## Three ways a lead arrives
+## Ways a lead arrives
 
 **1. Form emails.** Every form tool can email you each submission. Send those emails to an inbox Sellbird reads (Gmail, Microsoft 365 or SMTP), or forward them there, and each one becomes a lead on the next cycle.
 
@@ -48,6 +48,26 @@ sellbird leads add --email pat@example.com --name "Pat Lee" --message "Can you q
 ```
 
 Checking Typeform, Tally or Google Forms directly, without the notification email, is not built yet.
+
+## Meta Instant Forms
+
+Set `META_LEAD_PAGE_TOKEN` in your private environment to a Page token that can retrieve leads. See [Meta's permission requirements](https://developers.facebook.com/docs/marketing-api/guides/lead-ads/retrieving/). Add the form IDs you want to import in `sellbird.local.yaml`.
+
+```yaml
+inbound:
+  meta:
+    enabled: false
+    form_ids: ["1234567890"]
+    lookback_days: 7
+    check_every_minutes: 15
+    answer_fields: ["how_can_we_help"]
+```
+
+Run `sellbird leads sync-meta` to import once and see the counts. It works while the engine is stopped and automatic checks are off. Start with a test form and a sample submission. Manual checks are spaced a few minutes apart.
+
+With `enabled: true`, the running engine checks those forms during active cycles at least `check_every_minutes` apart. Sellbird records one entry per Meta submission ID. Inbound → Leads shows the platform and any campaign and ad IDs Meta returns. By default the importer keeps contact details, the message and attribution. List optional question keys under `answer_fields` to keep those answers too.
+
+First answers to Meta leads always wait for approval. If a check reports unreadable entries, review those submissions in Meta. The import covers the `lookback_days` window each time. After a longer outage, increase the window before retrying if you need to recover older submissions.
 
 ## What happens to a new lead
 

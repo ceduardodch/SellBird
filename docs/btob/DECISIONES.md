@@ -19,3 +19,7 @@
 
 - Git usa `origin` para el fork B2B y `upstream` para el proyecto original. Cada actualización se revisa en una rama creada desde `origin/main`, con su propio pull request.
 - Los canales nuevos reutilizan los flujos de Sellbird. La fase de redes añadirá conectores para convertir los formularios de cada proveedor al modelo de entrada existente y conservar el origen de cada contacto. Consulta [UPSTREAM.md](UPSTREAM.md).
+
+## 2026-12-07 — Formularios de Meta
+
+- La primera versión consulta formularios con IDs configurados por el operador. Así usa la API oficial dentro del ciclo actual de Sellbird y su entrada de leads. El comando manual permite validar antes de activar la consulta periódica.
