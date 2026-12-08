@@ -86,6 +86,9 @@ def _protected_requests():
         # Its refusals (bad origin, pass, page, rate) are in test_navigate.
         if route.path == auth.CARD_NAV_PATH:
             continue
+        # The Google Ads webhook validates its own body key in its route.
+        if route.path == auth.GOOGLE_ADS_LEAD_PATH:
+            continue
         path = re.sub(r"\{[^}]+\}", "x", route.path)
         for method in sorted(route.methods - {"HEAD"}):
             out.append((method, path))

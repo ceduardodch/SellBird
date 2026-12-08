@@ -979,6 +979,18 @@ class MetaLeadConfig(BaseModel):
         return list(dict.fromkeys(value))
 
 
+class GoogleAdsLeadConfig(BaseModel):
+    enabled: bool = False
+    form_ids: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("form_ids")
+    @classmethod
+    def _numeric_form_ids(cls, value: list[str]) -> list[str]:
+        if any(not re.fullmatch(r"[1-9][0-9]{0,18}", item) for item in value):
+            raise ValueError("Google Ads form IDs must be positive numeric strings.")
+        return list(dict.fromkeys(value))
+
+
 class InboundConfig(BaseModel):
     """Leads that come to you (sellbird.leads, sellbird.form_mail). Sellbird
     hosts no forms: it reads the notification emails your form tool already
@@ -1000,6 +1012,7 @@ class InboundConfig(BaseModel):
     # still recorded.
     max_drafts_per_day: int = Field(default=50, ge=0, le=1000)
     meta: MetaLeadConfig = Field(default_factory=MetaLeadConfig)
+    google_ads: GoogleAdsLeadConfig = Field(default_factory=GoogleAdsLeadConfig)
 
 
 class MentionsConfig(BaseModel):
@@ -1103,6 +1116,7 @@ class EnvConfig(BaseModel):
     m365_client_id: str = ""
     m365_tenant_id: str = ""
     meta_lead_page_token: str = Field(default="", repr=False)
+    google_ads_lead_key: str = Field(default="", repr=False)
     # Optional: only used when compliance.precleared.enabled is true.
     precleared_api_key: str = ""
 
@@ -1261,6 +1275,7 @@ def load_env() -> EnvConfig:
         m365_client_id=os.getenv("M365_CLIENT_ID", "").strip(),
         m365_tenant_id=os.getenv("M365_TENANT_ID", "").strip(),
         meta_lead_page_token=os.getenv("META_LEAD_PAGE_TOKEN", "").strip(),
+        google_ads_lead_key=os.getenv("GOOGLE_ADS_LEAD_KEY", "").strip(),
         precleared_api_key=os.getenv("PRECLEARED_API_KEY", "").strip(),
     )
     return env

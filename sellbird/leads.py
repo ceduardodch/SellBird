@@ -28,8 +28,8 @@ from sellbird.models.conversation import Conversation, Message
 from sellbird.models.prospect import Prospect
 
 # Where a lead may say it came from. Cold outreach and imports are not leads.
-SOURCES = ("form", "meta", "call", "text", "mention", "referral", "other")
-VIAS = ("you", "agent", "cli", "form_email", "meta_api")
+SOURCES = ("form", "meta", "google_ads", "call", "text", "mention", "referral", "other")
+VIAS = ("you", "agent", "cli", "form_email", "meta_api", "google_ads_webhook")
 # How many times Sellbird tries to draft a first answer before leaving it to you.
 MAX_DRAFT_TRIES = 3
 MAX_MESSAGE = 4000
@@ -108,7 +108,7 @@ async def add_lead(state, config=None, *, email: str = "", phone: str = "", name
             source_url=_clean(source_url, 500)), lead_source=source)
     elif known and not blocked:
         # They came to you: cold follow-ups queued for them are now wrong.
-        if via == "meta_api":
+        if via in ("meta_api", "google_ads_webhook"):
             await state.cancel_pending_outbox_for_prospect(prospect_id, sequences_only=True)
         else:
             await state.cancel_pending_outbox_for_prospect(prospect_id)
@@ -120,7 +120,8 @@ async def add_lead(state, config=None, *, email: str = "", phone: str = "", name
         status=status, note=note, mailbox_id=mailbox_id, dedup_key=dedup_key)
     if lead_id is None:
         return {"success": True, "duplicate": True, "message": "That lead was already recorded."}
-    actor = {"agent": "agent", "form_email": "handler", "meta_api": "meta"}.get(via, "user")
+    actor = {"agent": "agent", "form_email": "handler", "meta_api": "meta",
+             "google_ads_webhook": "google_ads"}.get(via, "user")
     await state.log_action("lead_added", actor,
                            {"source": source, "via": via, "new_person": not known and not blocked,
                             "held": bool(blocked)})
@@ -173,7 +174,7 @@ async def queue_answer(state, config, lead_id: str, *, body: str, subject: str =
             thread=[Message(sender="prospect", content=their_words(lead) or "(no message)")]))
     inbound = getattr(config, "inbound", None)
     email_cfg = getattr(getattr(config, "channels", None), "email", None)
-    waits = (lead["source"] == "meta" or getattr(inbound, "answers_wait_for_approval", True)
+    waits = (lead["source"] in ("meta", "google_ads") or getattr(inbound, "answers_wait_for_approval", True)
              or getattr(email_cfg, "require_approval", True))
     outbox_id = await state.add_outbox_item(
         prospect_id=lead["prospect_id"], conversation_id=convo_id, kind="reply", to_email=lead["email"],

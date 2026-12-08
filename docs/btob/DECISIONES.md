@@ -1,5 +1,9 @@
 # Decisiones
 
+## 2026-12-08 — Formularios de Google Ads
+
+- Google Ads entrega los formularios a un webhook HTTPS. Sellbird comprueba una clave propia y los IDs de formulario. La prueba del editor no deja contactos. Las respuestas de producción pasan por revisión.
+
 ## 2026-12-07
 
 - Este fork de Sellbird es el único centro de generación de leads. Cada canal es un módulo dentro de este repositorio.

@@ -56,6 +56,8 @@ Los logins no son variables: Claude queda en `/home/sellbird/.claude` y Codex en
 
 `META_LEAD_PAGE_TOKEN` permite leer formularios de Meta. Activa la consulta automática con `inbound.meta.enabled` y declara sus IDs en `inbound.meta.form_ids`. El [flujo de leads](../inbound-leads.md#meta-instant-forms) explica la prueba manual y la aprobación de respuestas.
 
+`GOOGLE_ADS_LEAD_KEY` protege la entrada de Google Ads. Configura `inbound.google_ads.enabled` y `inbound.google_ads.form_ids` para recibir los formularios elegidos. La [guía de leads](../inbound-leads.md#google-ads-lead-forms) explica la prueba.
+
 `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `YOUTUBE_API_KEY`.
 
 `LINKEDIN_EMAIL`, `LINKEDIN_PASSWORD`.

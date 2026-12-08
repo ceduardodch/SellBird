@@ -345,6 +345,7 @@ function meterHtml(pct, segments) {
 }
 
 const SOURCE_LABELS = {
+  google_ads: 'Google Ads',
   company_website: 'Team page', known_company_backfill: 'Team page',
   scraped_mailto: 'Published address', hunter_domain_search: 'Hunter', linkedin_search: 'LinkedIn',
   job_board: 'Job board', web_search: 'Web search', company_inbox: 'Company inbox',
@@ -4265,8 +4266,8 @@ const SETUP_ICONS = {company: 'company', campaigns: 'campaigns', signals: 'signa
 
 // ── Leads: people who came to you ──
 
-const LEAD_VIA = {form_email: 'From a form email', meta_api: 'From an Instant Form', agent: 'Added by your agent', cli: 'Added on the command line', you: 'Added by you'};
-const LEAD_SOURCE = {form: 'Form', meta: 'Meta', call: 'Call', text: 'Text', mention: 'Mention', referral: 'Referral', other: 'Other'};
+const LEAD_VIA = {form_email: 'From a form email', meta_api: 'From an Instant Form', google_ads_webhook: 'From a Google Ads form', agent: 'Added by your agent', cli: 'Added on the command line', you: 'Added by you'};
+const LEAD_SOURCE = {form: 'Form', meta: 'Meta', google_ads: 'Google Ads', call: 'Call', text: 'Text', mention: 'Mention', referral: 'Referral', other: 'Other'};
 
 function leadWho(l) {
   return escHtml(l.name || [l.first_name, l.last_name].filter(Boolean).join(' ') || l.email || l.phone) || 'Nobody found';

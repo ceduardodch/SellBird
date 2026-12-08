@@ -24,10 +24,11 @@ _RANK = {"new": 0, "talking": 1, "meeting_booked": 2, "proposal": 3, "won": 4}
 
 # Where a person came from. The engine finds people by cold outreach and by
 # import; the other sources are written by whatever sits on top of it.
-SOURCES = ("cold_email", "import", "form", "meta", "call", "text", "mention", "referral", "other")
+SOURCES = ("cold_email", "import", "form", "meta", "google_ads", "call", "text", "mention", "referral", "other")
 SOURCE_LABELS = {
     "cold_email": "Cold email", "import": "Import", "form": "Form", "call": "Call",
     "text": "Text", "mention": "Mention", "referral": "Referral", "other": "Other", "meta": "Meta",
+    "google_ads": "Google Ads",
 }
 DEFAULT_SOURCE = "cold_email"
 

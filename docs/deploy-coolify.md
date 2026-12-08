@@ -24,7 +24,8 @@ Linux local con red del host: en Coolify no enruta el dominio.
 
 No hay una ruta `/health`. `GET /` devuelve el HTML del dashboard, sin datos y
 sin token, y el `HEALTHCHECK` de la imagen pide esa URL en el puerto 8080.
-El API sigue exigiendo el token.
+El API del panel exige el token. El webhook de Google Ads comprueba su propia
+clave y se habilita por separado.
 
 ## Por qué hay un proxy
 
@@ -103,6 +104,7 @@ lleve `$`. Compose se lo comería como interpolación.
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Crawl con JavaScript al entrenar |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `TWILIO_MESSAGING_SERVICE_SID` | SMS, si lo usas |
 | `SELLBIRD_WEBHOOK_SECRET` | Firma de los webhooks de eventos de Sellbird |
+| `GOOGLE_ADS_LEAD_KEY` | Clave de entrada para los [formularios de Google Ads](inbound-leads.md#google-ads-lead-forms) |
 | `SELLBIRD_AUTOSTART` | `1` (defecto) intenta el latido al arrancar. `0` lo deja parado hasta que pulses Start |
 | `SELLBIRD_LLM_PROVIDERS` | Orden de CLIs, separados por coma. En este servidor el defecto del compose es `codex` (solo ChatGPT). `claude,codex` prueba el segundo si el primero falla por cupo, límite, cuota o sesión |
 | `SELLBIRD_CODEX_MODEL` | Id de modelo de Codex. Vacío = el que elija el CLI. No uses `gpt-5.5`: una cuenta de ChatGPT lo rechaza |

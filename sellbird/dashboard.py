@@ -39,7 +39,7 @@ from sellbird.paths import PACKAGE_ROOT, PROJECT_ROOT, is_checkout  # noqa: E402
 from sellbird import storage  # noqa: E402
 from sellbird.pidfile import LOCK_FILE, loop_lock_held, pid_alive  # noqa: E402
 from sellbird.textio import read_user_text  # noqa: E402
-from sellbird.workspace_home import NotOnHosted, require_self_hosted, use_home  # noqa: E402
+from sellbird.workspace_home import NotOnHosted, current_home, require_self_hosted, use_home  # noqa: E402
 DB_PATH = PROJECT_ROOT / "data" / "sellbird.db"
 ENV_FILE = PROJECT_ROOT / ".env"
 CONFIG_FILE = PROJECT_ROOT / "sellbird.yaml"
@@ -61,7 +61,7 @@ def _resolve_config_file() -> Path:
         return CONFIG_FILE
 
 # No /docs, /redoc or /openapi.json: the API is for this UI only, and every
-# route except the static shell needs the token (see dashboard_auth).
+# route except the static shell and dedicated entry points needs the token.
 app = FastAPI(title="Sellbird Dashboard", docs_url=None, redoc_url=None, openapi_url=None)
 token_store = auth.TokenStore(TOKEN_FILE)
 agent_token_store = auth.TokenStore(AGENT_TOKEN_FILE)
@@ -121,6 +121,7 @@ async def _not_on_hosted(request: Request, exc: NotOnHosted):
 _sellbird_process: subprocess.Popen | None = None
 _sellbird_started_at: datetime | None = None
 _env_lock = asyncio.Lock()
+_google_ads_lead_lock = asyncio.Lock()
 
 
 # ── Helpers ──
@@ -1592,6 +1593,59 @@ async def add_lead_route(request: Request):
             subject=str(body.get("answer_subject") or ""), by=_who(request))
     _deliver_events_soon(state)
     return result
+
+
+@app.post(auth.GOOGLE_ADS_LEAD_PATH)
+async def import_google_ads_lead(request: Request):
+    """Accept a single Google Ads submission after checking its webhook key."""
+    from sellbird import leads
+    from sellbird.config import load_env
+    from sellbird.integrations import google_ads_leads
+
+    if current_home().hosted:
+        return _refuse("Google Ads webhooks are disabled.", 404)
+    config = _events_config()
+    settings = config.inbound.google_ads if config else None
+    if not settings or not settings.enabled:
+        return _refuse("Google Ads webhooks are disabled.", 404)
+    key = load_env().google_ads_lead_key
+    if not key:
+        return _refuse("Google Ads webhooks are disabled.", 404)
+
+    payload = bytearray()
+    async for chunk in request.stream():
+        if len(payload) + len(chunk) > google_ads_leads.MAX_BODY_BYTES:
+            return _refuse("The Google Ads request is too large.", 413)
+        payload.extend(chunk)
+    try:
+        body = json.loads(payload)
+    except (ValueError, RecursionError):
+        return _refuse("Expected a JSON object.", 400)
+    if not isinstance(body, dict):
+        return _refuse("Expected a JSON object.", 400)
+    presented = body.get("google_key")
+    if not isinstance(presented, str) or not hmac.compare_digest(
+        presented.encode("utf-8", "surrogatepass"), key.encode("utf-8")
+    ):
+        return _refuse("Invalid Google Ads webhook key.", 403)
+    try:
+        arguments = google_ads_leads.lead_arguments(body, settings.form_ids)
+    except ValueError as error:
+        return _refuse(str(error), 400)
+    if arguments is None:
+        return {}
+
+    # Keep retries for phone-only leads from creating two people before the
+    # lead's deduplication key has been written.
+    async with _google_ads_lead_lock:
+        state = _state()
+        await state.init_db()
+        result = await leads.add_lead(state, config, **arguments)
+    if not result["success"]:
+        return _refuse(result["message"], 400)
+    if not result.get("duplicate"):
+        _deliver_events_soon(state)
+    return {}
 
 
 @app.post("/api/leads/{lead_id}/answer")
