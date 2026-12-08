@@ -963,6 +963,22 @@ class TextingConfig(BaseModel):
     default_country_code: str = "1"
 
 
+class MetaLeadConfig(BaseModel):
+    enabled: bool = False
+    form_ids: list[str] = Field(default_factory=list, max_length=20)
+    lookback_days: int = Field(default=7, ge=1, le=30)
+    check_every_minutes: int = Field(default=15, ge=5, le=1440)
+    # Meta's exact field keys for custom questions to keep with the lead.
+    answer_fields: list[str] = Field(default_factory=list, max_length=15)
+
+    @field_validator("form_ids")
+    @classmethod
+    def _numeric_form_ids(cls, value: list[str]) -> list[str]:
+        if any(not re.fullmatch(r"[0-9]{1,40}", item) for item in value):
+            raise ValueError("Meta form IDs must be strings of digits.")
+        return list(dict.fromkeys(value))
+
+
 class InboundConfig(BaseModel):
     """Leads that come to you (sellbird.leads, sellbird.form_mail). Sellbird
     hosts no forms: it reads the notification emails your form tool already
@@ -983,6 +999,7 @@ class InboundConfig(BaseModel):
     # No more first answers than this are drafted in a day; later leads are
     # still recorded.
     max_drafts_per_day: int = Field(default=50, ge=0, le=1000)
+    meta: MetaLeadConfig = Field(default_factory=MetaLeadConfig)
 
 
 class MentionsConfig(BaseModel):
@@ -1085,6 +1102,7 @@ class EnvConfig(BaseModel):
     # Microsoft 365 (channels.email.provider: microsoft)
     m365_client_id: str = ""
     m365_tenant_id: str = ""
+    meta_lead_page_token: str = Field(default="", repr=False)
     # Optional: only used when compliance.precleared.enabled is true.
     precleared_api_key: str = ""
 
@@ -1242,6 +1260,7 @@ def load_env() -> EnvConfig:
         imap_password=os.getenv("IMAP_PASSWORD", "").strip(),
         m365_client_id=os.getenv("M365_CLIENT_ID", "").strip(),
         m365_tenant_id=os.getenv("M365_TENANT_ID", "").strip(),
+        meta_lead_page_token=os.getenv("META_LEAD_PAGE_TOKEN", "").strip(),
         precleared_api_key=os.getenv("PRECLEARED_API_KEY", "").strip(),
     )
     return env

@@ -1179,14 +1179,17 @@ def cmd_suppressions(args):
 
 
 def cmd_leads(args):
-    """Leads that came to you: list them, or add one by hand."""
+    """Leads that came to you: list, add, or import the configured Meta forms."""
     from sellbird import leads
-    from sellbird.config import load_config
+    from sellbird.config import load_config, load_env
     from sellbird.state import StateManager
 
     async def _run():
         state = StateManager()
         await state.init_db()
+        if args.lead_action == "sync-meta":
+            from sellbird.integrations import meta_leads
+            return await meta_leads.check(state, load_config(), load_env().meta_lead_page_token, manual=True)
         if args.lead_action == "add":
             try:
                 config = load_config()
@@ -1198,6 +1201,14 @@ def cmd_leads(args):
         return await state.get_leads(limit=args.limit)
 
     result = asyncio.run(_run())
+    if args.lead_action == "sync-meta":
+        print(f"\n  Meta: {result['added']} added, {result['duplicates']} already recorded, "
+              f"{result['unreadable']} unreadable.")
+        for problem in result["problems"]:
+            print(f"  {problem}")
+        if result["problems"]:
+            sys.exit(1)
+        return
     if args.lead_action == "add":
         print(f"\n  {result['message']}\n")
         if not result["success"]:
@@ -1544,14 +1555,14 @@ def main():
     sub.set_defaults(func=cmd_import)
 
     sub = subparsers.add_parser("leads", help="Leads that came to you; 'leads add' records one (emails nobody)")
-    sub.add_argument("lead_action", nargs="?", default="list", choices=["list", "add"])
+    sub.add_argument("lead_action", nargs="?", default="list", choices=["list", "add", "sync-meta"])
     sub.add_argument("--email", default="")
     sub.add_argument("--phone", default="")
     sub.add_argument("--name", default="")
     sub.add_argument("--company", default="")
     sub.add_argument("--message", default="", help="What they said or asked")
     sub.add_argument("--form", default="", help="The form or place they came from")
-    sub.add_argument("--source", default="form", choices=["form", "call", "text", "mention", "referral", "other"])
+    sub.add_argument("--source", default="form", choices=["form", "meta", "call", "text", "mention", "referral", "other"])
     sub.add_argument("--limit", type=int, default=50)
     sub.set_defaults(func=cmd_leads)
 

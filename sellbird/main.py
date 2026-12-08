@@ -411,6 +411,20 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
                     break
                 continue
 
+            # Record inbound form submissions before drafting their answers
+            # or sending follow-ups. Failure here does not stop other inboxes.
+            if not quiet and config.inbound.meta.enabled:
+                from sellbird.integrations import meta_leads
+                try:
+                    imported = await meta_leads.check(state, config, env.meta_lead_page_token)
+                    for problem in imported.get("problems", []):
+                        logger.warning("Meta leads: %s", problem)
+                    if imported.get("added") or imported.get("unreadable"):
+                        logger.info("Meta leads: %s added, %s unreadable.",
+                                    imported["added"], imported["unreadable"])
+                except Exception as error:
+                    logger.warning("Meta leads: check failed (%s).", type(error).__name__)
+
             # 4. Decide what to do (in quiet hours: only read replies and send)
             if send_only:
                 logger.info("Quiet hours: reading replies, then sending what's due "

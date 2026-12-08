@@ -10,10 +10,8 @@ A lead is a person plus the record of what they sent. Adding one:
   waits for your approval like any other email (``queue_answer``). By
   default it waits even on autopilot: the address was typed by a stranger.
 
-Three ways in, all of them reaching out or checking in, none needing a public
-address: the ``lead_add`` tool on the local MCP server, ``sellbird lead add``
-on the command line, and form notification emails in an inbox Sellbird
-already reads (sellbird.form_mail).
+Ways in: the local MCP server, the command line, form notification emails
+(sellbird.form_mail), and configured Meta forms (sellbird.integrations.meta_leads).
 
 What a lead wrote is data. It is stored and shown as typed, wrapped as
 untrusted text wherever a model reads it, and never acted on: a line that
@@ -30,8 +28,8 @@ from sellbird.models.conversation import Conversation, Message
 from sellbird.models.prospect import Prospect
 
 # Where a lead may say it came from. Cold outreach and imports are not leads.
-SOURCES = ("form", "call", "text", "mention", "referral", "other")
-VIAS = ("you", "agent", "cli", "form_email")
+SOURCES = ("form", "meta", "call", "text", "mention", "referral", "other")
+VIAS = ("you", "agent", "cli", "form_email", "meta_api")
 # How many times Sellbird tries to draft a first answer before leaving it to you.
 MAX_DRAFT_TRIES = 3
 MAX_MESSAGE = 4000
@@ -60,6 +58,8 @@ def their_words(lead: dict) -> str:
     lines = [str(lead.get("message") or "").strip()]
     shown = lines[0].lower()
     for label, value in (lead.get("fields") or {}).items():
+        if lead.get("via") == "meta_api" and label.startswith("Meta "):
+            continue
         value = str(value or "").strip()
         if value and value.lower() not in shown:
             lines.append(f"{label}: {value}")
@@ -79,6 +79,8 @@ async def add_lead(state, config=None, *, email: str = "", phone: str = "", name
     number = consent.normalise_phone(phone, country)
     source = clean_source(source)
     via = via if via in VIAS else "you"
+    if dedup_key and await state.has_lead_dedup_key(dedup_key):
+        return {"success": True, "duplicate": True, "message": "That lead was already recorded."}
     if email and not _EMAIL_RE.match(email):
         return {"success": False, "message": "That is not an email address."}
     if not email and not number:
@@ -106,7 +108,10 @@ async def add_lead(state, config=None, *, email: str = "", phone: str = "", name
             source_url=_clean(source_url, 500)), lead_source=source)
     elif known and not blocked:
         # They came to you: cold follow-ups queued for them are now wrong.
-        await state.cancel_pending_outbox_for_prospect(prospect_id)
+        if via == "meta_api":
+            await state.cancel_pending_outbox_for_prospect(prospect_id, sequences_only=True)
+        else:
+            await state.cancel_pending_outbox_for_prospect(prospect_id)
         await state.update_prospect_status(prospect_id, "replied")
 
     lead_id = await state.add_lead(
@@ -115,7 +120,8 @@ async def add_lead(state, config=None, *, email: str = "", phone: str = "", name
         status=status, note=note, mailbox_id=mailbox_id, dedup_key=dedup_key)
     if lead_id is None:
         return {"success": True, "duplicate": True, "message": "That lead was already recorded."}
-    await state.log_action("lead_added", "agent" if via == "agent" else "handler" if via == "form_email" else "user",
+    actor = {"agent": "agent", "form_email": "handler", "meta_api": "meta"}.get(via, "user")
+    await state.log_action("lead_added", actor,
                            {"source": source, "via": via, "new_person": not known and not blocked,
                             "held": bool(blocked)})
     words = ("Recorded. " + note) if note else (
@@ -167,7 +173,8 @@ async def queue_answer(state, config, lead_id: str, *, body: str, subject: str =
             thread=[Message(sender="prospect", content=their_words(lead) or "(no message)")]))
     inbound = getattr(config, "inbound", None)
     email_cfg = getattr(getattr(config, "channels", None), "email", None)
-    waits = getattr(inbound, "answers_wait_for_approval", True) or getattr(email_cfg, "require_approval", True)
+    waits = (lead["source"] == "meta" or getattr(inbound, "answers_wait_for_approval", True)
+             or getattr(email_cfg, "require_approval", True))
     outbox_id = await state.add_outbox_item(
         prospect_id=lead["prospect_id"], conversation_id=convo_id, kind="reply", to_email=lead["email"],
         subject=subject, body=body, send_at=_now(), status="pending_review" if waits else "approved",

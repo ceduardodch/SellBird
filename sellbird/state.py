@@ -1131,6 +1131,12 @@ class StateManager:
 
     # ── Leads that came to you (sellbird.leads) ──
 
+    async def has_lead_dedup_key(self, key: str) -> bool:
+        async with self._connect() as db:
+            async with db.execute("SELECT 1 FROM leads WHERE dedup_key = ? AND dedup_key != ''",
+                                  (key,)) as cursor:
+                return await cursor.fetchone() is not None
+
     async def add_lead(self, *, prospect_id: str = "", source: str = "form", via: str = "",
                        form_name: str = "", email: str = "", phone: str = "", name: str = "",
                        message: str = "", fields: dict | None = None, status: str = "new",
@@ -2294,13 +2300,14 @@ class StateManager:
                 return (await cursor.fetchone())[0]
 
     async def cancel_pending_outbox_for_prospect(
-        self, prospect_id: str, reason: str = "stop_on_reply"
+        self, prospect_id: str, reason: str = "stop_on_reply", *, sequences_only: bool = False
     ) -> int:
-        """Stop-on-reply: cancel everything queued for a prospect who replied."""
+        """Stop queued mail for a prospect who replied."""
+        kind_filter = " AND kind = 'sequence'" if sequences_only else ""
         async with self._connect() as db:
             cursor = await db.execute(
                 "UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
-                "WHERE prospect_id = ? AND status IN ('pending_review', 'approved')",
+                "WHERE prospect_id = ? AND status IN ('pending_review', 'approved')" + kind_filter,
                 (reason, _utcnow().isoformat(), prospect_id),
             )
             await db.commit()
@@ -3150,6 +3157,18 @@ class StateManager:
                 (key, str(value)),
             )
             await db.commit()
+
+    async def claim_periodic_check(self, key: str, now: int, interval: int) -> bool:
+        """Atomically record the start of a check once per interval."""
+        async with self._connect() as db:
+            cursor = await db.execute(
+                """INSERT INTO settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+                   WHERE CAST(settings.value AS INTEGER) <= ?""",
+                (key, str(now), now - interval),
+            )
+            await db.commit()
+            return cursor.rowcount == 1
 
     async def increment_setting(self, key: str, by: int = 1) -> int:
         current = await self.get_setting(key, "0")
