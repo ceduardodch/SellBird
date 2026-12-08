@@ -54,6 +54,7 @@ async def test_webhook_keeps_attribution_and_retry_preserves_one_waiting_answer(
         [entry] = await state.get_leads()
         assert (entry["source"], entry["via"]) == ("google_ads", "google_ads_webhook")
         assert (entry["email"], entry["message"]) == ("pat@example.com", "Cloud review")
+        assert leads.their_words(entry) == "Cloud review"
         assert entry["fields"] == {
             "Google Ads lead ID": "sample-ads-lead",
             "Google Ads form ID": FORM_ID,

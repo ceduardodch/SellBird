@@ -389,7 +389,7 @@ function actionText(a) {
     case 'stage_change': return (d.by === 'sellbird' ? 'Moved ' : (d.by === 'agent' ? 'Your agent moved ' : 'You moved ')) +
       (who || 'someone') + ' to ' + escHtml(String(d.to || '').replace(/_/g, ' ')) + (d.reason ? ' · ' + escHtml(d.reason) : '');
     case 'lead_added': return (d.via === 'agent' ? 'Your agent added a lead' : d.via === 'form_email' ? 'A form email became a lead'
-      : 'You added a lead') + (d.held ? ' · on your never-email list, no answer drafted' : d.new_person ? ' · a new person' : '');
+      : d.via === 'google_ads_webhook' ? 'A Google Ads form became a lead' : 'You added a lead') + (d.held ? ' · on your never-email list, no answer drafted' : d.new_person ? ' · a new person' : '');
     case 'lead_answer_drafted': return 'A first answer to a lead was drafted · it waits in the Outbox';
     case 'lead_dismissed': return 'You set a lead aside';
     case 'mentions_checked': return 'Checked for mentions · ' + n(d.found || 0, 'new one', 'new ones') + ' from ' + n(d.searches || 0, 'search', 'searches') +

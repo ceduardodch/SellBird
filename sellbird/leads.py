@@ -57,8 +57,9 @@ def their_words(lead: dict) -> str:
     other answers they gave."""
     lines = [str(lead.get("message") or "").strip()]
     shown = lines[0].lower()
+    attribution = {"meta_api": "Meta ", "google_ads_webhook": "Google Ads "}.get(lead.get("via"))
     for label, value in (lead.get("fields") or {}).items():
-        if lead.get("via") == "meta_api" and label.startswith("Meta "):
+        if attribution and label.startswith(attribution):
             continue
         value = str(value or "").strip()
         if value and value.lower() not in shown:
