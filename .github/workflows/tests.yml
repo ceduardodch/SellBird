@@ -1,4 +1,5 @@
-# Test matrix. No secrets, no credentials, no network services: the Codex
+# PRs test all supported systems. Pushes to main test the Linux deployment.
+# No secrets, no credentials, no network services: the Codex
 # tests use a scripted CLI or localhost mocks. The Codex provider supports
 # macOS and Linux only; on Windows the suite covers Claude and checks that
 # Codex is refused (Codex-only test modules skip themselves there).
@@ -17,7 +18,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+              && '["ubuntu-latest", "macos-latest", "windows-latest"]'
+              || '["ubuntu-latest"]') }}
         python: ["3.11", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:

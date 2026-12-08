@@ -20,7 +20,8 @@ Linux local con red del host: en Coolify no enruta el dominio.
 | `docker-compose.coolify.yml` | Servicio, volúmenes y variables (sin valores) |
 | `deploy/coolify/entrypoint.sh` | Permisos del volumen, proxy, dashboard y latido |
 | `deploy/coolify/nginx.conf` | Publica el puerto 8080 y presenta el dashboard como localhost |
-| `.github/workflows/deploy-coolify.yml` | Tras los tests en `main`, construye, prueba y avisa a Coolify |
+| `.github/workflows/tests.yml` | Linux, macOS y Windows en los PR. Linux en los pushes a `main` |
+| `.github/workflows/deploy-coolify.yml` | Tras los tests de Linux en `main`, construye, prueba y avisa a Coolify |
 
 No hay una ruta `/health`. `GET /` devuelve el HTML del dashboard, sin datos y
 sin token, y el `HEALTHCHECK` de la imagen pide esa URL en el puerto 8080.
@@ -47,7 +48,7 @@ contenedor, como una contraseña.
 4. Build pack: **Docker Compose**.
 5. Ubicación del compose: `/docker-compose.coolify.yml`.
 6. Desactiva el auto deploy de Coolify. El despliegue lo dispara GitHub Actions
-   cuando los tests de `main` han pasado. Si Coolify despliega en cada push,
+   cuando los tests de Linux de `main` han pasado. Si Coolify despliega en cada push,
    un commit que rompe los tests llega al servidor igual.
 
 Alternativa, build pack **Dockerfile**:
@@ -137,9 +138,11 @@ del paso 6. La raíz sin token enseña la pantalla, y el API responde 401.
 
 ## 5. Webhook en GitHub
 
-El workflow `.github/workflows/deploy-coolify.yml` corre cuando el workflow
-`tests` termina bien en un push a `main` (o si lo lanzas a mano). Construye la
-imagen, comprueba que el dashboard responde y hace `POST` al webhook.
+GitHub Actions ejecuta los tests con Python 3.11 y 3.12 en Linux, macOS y
+Windows para cada PR. Un push a `main` ejecuta las dos pruebas de Linux.
+Cuando ambas pasan, `deploy-coolify.yml` construye la imagen, comprueba que
+el dashboard responde y hace `POST` al webhook. El workflow conserva el
+disparo manual para recuperar un despliegue.
 
 1. En Coolify, abre la aplicación → Webhooks y copia la URL de deploy
    (a veces se llama Manual webhook o Deploy webhook). No la pegues en el
@@ -151,7 +154,7 @@ imagen, comprueba que el dashboard responde y hace `POST` al webhook.
 3. Si Coolify te da un token aparte para el header `Authorization: Bearer`,
    crea otro secreto: `COOLIFY_TOKEN`. Si la URL ya lleva el secreto, no hace
    falta.
-4. Fusiona este cambio en `main`. El push lanza `tests`. Si pasa, `deploy-coolify`
+4. Fusiona este cambio en `main`. El push lanza los tests de Linux. Si pasan, `deploy-coolify`
    construye y llama al webhook. Si el secreto todavía no existe, ese job
    falla en el último paso y Coolify no recibe nada: cuando el secreto esté,
    lanza el workflow a mano (Actions → deploy-coolify → Run workflow).
@@ -286,7 +289,7 @@ docker rm -f sellbird-smoke
 5. El auto deploy de Coolify está apagado.
 6. El secreto `COOLIFY_GITHUB_WEBHOOK_URL` (y `COOLIFY_TOKEN` si aplica) está
    en GitHub Actions de este fork.
-7. Un push a `main` con tests verdes termina con `HTTP status:` 2xx en el job
+7. Un push a `main` con los tests de Linux en verde termina con `HTTP status:` 2xx en el job
    `deploy-coolify`. Un 301 falla el job.
 8. Entraste una vez con `claude` y, si vas a usar Codex, con `codex login`,
    en la terminal del contenedor.

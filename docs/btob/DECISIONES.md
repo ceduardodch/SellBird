@@ -1,5 +1,9 @@
 # Decisiones
 
+## 2026-12-08 — Pruebas de producción
+
+- El despliegue automático a Coolify depende de las pruebas de Linux en el push a `main`. La comprobación de macOS y Windows corre en los PR junto con Linux.
+
 ## 2026-12-08 — Formularios de Google Ads
 
 - Google Ads entrega los formularios a un webhook HTTPS. Sellbird comprueba una clave propia y los IDs de formulario. La prueba del editor no deja contactos. Las respuestas de producción pasan por revisión.

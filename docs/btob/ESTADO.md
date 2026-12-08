@@ -4,6 +4,8 @@ Actualiza este archivo al cerrar cada sesión de trabajo.
 
 ## 2026-12-08
 
+**Despliegue:** la matriz de GitHub Actions ejecuta Linux, macOS y Windows en los PR. En los pushes a `main` corre Linux con Python 3.11 y 3.12 para validar el despliegue a Coolify.
+
 **Fase 3, Meta:** se verificó en producción la importación de un contacto ficticio desde un formulario de prueba. Un reintento conservó solo ese lead y dejó la respuesta pendiente de revisión. La consulta automática queda apagada hasta elegir el formulario comercial.
 
 **Fase 3, Google Ads:** se añadió la entrada por webhook con clave e IDs de formulario. El flujo conserva la atribución, registra una sola vez cada envío y exige aprobación de la primera respuesta. El botón de prueba de Google no crea un contacto. Falta instalar el cambio y probarlo desde un formulario de BTOB.
