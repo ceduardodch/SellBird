@@ -8,4 +8,4 @@ La operación corre en el Coolify de [https://coolify.b2b.com.ec](https://coolif
 
 Sellbird redacta con la suscripción de Claude Code o de Codex (ChatGPT), no con una API de pago por token. En el servidor se instalan los dos CLI. Si el primero se queda sin cupo, llega al límite, o no tiene sesión, el mismo pedido se reintenta con el otro.
 
-Empieza por [ESTADO.md](ESTADO.md) y [ROADMAP.md](ROADMAP.md). Las decisiones cerradas están en [DECISIONES.md](DECISIONES.md). Las claves, sin valores, en [CONFIGURACION.md](CONFIGURACION.md).
+Empieza por [ESTADO.md](ESTADO.md) y [ROADMAP.md](ROADMAP.md). Las decisiones cerradas están en [DECISIONES.md](DECISIONES.md). Las claves, sin valores, en [CONFIGURACION.md](CONFIGURACION.md). Para traer cambios del proyecto original y seguir su estructura al ampliar el fork, consulta [UPSTREAM.md](UPSTREAM.md).
