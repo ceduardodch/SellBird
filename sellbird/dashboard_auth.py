@@ -21,7 +21,8 @@ every request passes, in order:
    compared in constant time. Cookies and query strings are never read, so
    a browser can't attach the token on an attacker's behalf, and a
    cross-origin page can neither read it nor set the header without a
-   preflight this server never approves. Non-browser clients need it too.
+   preflight this server never approves. The Google Ads inbound POST checks
+   its own webhook key instead. Non-browser clients need the right key too.
    Two tokens are accepted: the user's (``data/dashboard-token``, used by the
    dashboard UI) and the coding agent's (``data/agent-token``, used through
    the MCP server). The guard records which one matched as the request's
@@ -57,6 +58,7 @@ import threading
 import time
 from pathlib import Path
 
+GOOGLE_ADS_LEAD_PATH = "/api/inbound/google-ads"
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43,128}")
 _PORT_RE = re.compile(r":[0-9]{1,5}")
 _IS_WINDOWS = os.name == "nt"
@@ -546,6 +548,14 @@ class DashboardGuard:
             if not _is_json(headers.get("content-type", [""])[0]):
                 return await deny(415, "unsupported_media_type", "Request bodies must be application/json.")
             scope.setdefault("state", {})["principal"] = "nobody"
+            return await self.app(scope, receive, send_secured)
+
+        # This one provider signs in with a key in its JSON payload. The route
+        # checks it before reading or writing state, after the usual Host and
+        # browser provenance checks above.
+        if method == "POST" and path == GOOGLE_ADS_LEAD_PATH:
+            if not _is_json(headers.get("content-type", [""])[0]):
+                return await deny(415, "unsupported_media_type", "Request bodies must be application/json.")
             return await self.app(scope, receive, send_secured)
 
         # 3. Token (fail closed when it can't be loaded). The user's token is

@@ -2,6 +2,12 @@
 
 Actualiza este archivo al cerrar cada sesión de trabajo.
 
+## 2026-12-08
+
+**Fase 3, Meta:** se verificó en producción la importación de un contacto ficticio desde un formulario de prueba. Un reintento conservó solo ese lead y dejó la respuesta pendiente de revisión. La consulta automática queda apagada hasta elegir el formulario comercial.
+
+**Fase 3, Google Ads:** se añadió la entrada por webhook con clave e IDs de formulario. El flujo conserva la atribución, registra una sola vez cada envío y exige aprobación de la primera respuesta. El botón de prueba de Google no crea un contacto. Falta instalar el cambio y probarlo desde un formulario de BTOB.
+
 ## 2026-12-07
 
 **Hecho en main:** fase 1 (Apollo, búsquedas en español y Maps para Ecuador, `America/Guayaquil`, señales de cloud). El despliegue a Coolify está fusionado. Fase 2 (prompts en español y LOPDP) también está en el ejemplo de Ecuador.

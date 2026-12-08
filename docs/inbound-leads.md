@@ -4,7 +4,7 @@ Leads that come to you: someone filled in a form on your site, or asked to hear 
 
 ## What Sellbird can and cannot do here
 
-You run Sellbird on your own computer. It has no public address and it is not always on. So it can do anything where it reaches out or checks in, and nothing that the outside world has to reach.
+A local Sellbird install reads from providers it can reach. A self-hosted install with a public HTTPS proxy can also receive a Google Ads webhook.
 
 - **It can** read an inbox, check selected Meta Instant Forms, be handed a lead by your agent, and take one from the command line.
 - **It cannot** host a form, a landing page or a booking page. Keep the form tool you already have.
@@ -68,6 +68,23 @@ Run `sellbird leads sync-meta` to import once and see the counts. It works while
 With `enabled: true`, the running engine checks those forms during active cycles at least `check_every_minutes` apart. Sellbird records one entry per Meta submission ID. Inbound → Leads shows the platform and any campaign and ad IDs Meta returns. By default the importer keeps contact details, the message and attribution. List optional question keys under `answer_fields` to keep those answers too.
 
 First answers to Meta leads always wait for approval. If a check reports unreadable entries, review those submissions in Meta. The import covers the `lookback_days` window each time. After a longer outage, increase the window before retrying if you need to recover older submissions.
+
+## Google Ads lead forms
+
+On a self-hosted install with HTTPS, set `GOOGLE_ADS_LEAD_KEY` in the private runtime environment. Use a dedicated random secret, then enter the same value as the webhook key for these forms in Google Ads. Add their IDs in `sellbird.local.yaml`.
+
+```yaml
+inbound:
+  google_ads:
+    enabled: true
+    form_ids: ["1234567890"]
+```
+
+Use `https://your-sellbird-domain.example/api/inbound/google-ads` as the webhook URL. Google Ads sends the key in JSON. It does not need the dashboard token.
+
+Use **Send test data** in Google Ads to verify the connection. Sellbird acknowledges the authenticated test without adding a person or drafting an answer. For a real submission, Sellbird shows the form and campaign attribution in Inbound → Leads. Repeated deliveries of the same Google Ads lead ID keep one entry and its original answer. The first answer always waits for approval.
+
+See [Google's payload contract](https://developers.google.com/google-ads/webhook/docs/implementation) and [test instructions](https://developers.google.com/google-ads/webhook/docs/testing).
 
 ## What happens to a new lead
 
