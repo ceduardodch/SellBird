@@ -14,3 +14,8 @@
 - No se fija `gpt-5.5`. Una cuenta de ChatGPT lo rechaza (`model_not_found`). El modelo es el que elige Codex si `brain.model` y `SELLBIRD_CODEX_MODEL` están vacíos. Si el catálogo propone un id que la cuenta no tiene, Sellbird reintenta una vez sin id.
 - Un fallo de CLI se registra con el nombre del proveedor y el final de stdout y de stderr. Un stderr vacío ya no cuenta como «no pasó nada».
 - El despliegue es el de Coolify descrito en `docs/deploy-coolify.md`. Desde el agente no se despliega: no hay acceso al servidor.
+
+## Sincronización con Sellbird original
+
+- Git usa `origin` para el fork B2B y `upstream` para el proyecto original. Cada actualización se revisa en una rama creada desde `origin/main`, con su propio pull request.
+- Los canales nuevos reutilizan los flujos de Sellbird. La fase de redes añadirá conectores para convertir los formularios de cada proveedor al modelo de entrada existente y conservar el origen de cada contacto. Consulta [UPSTREAM.md](UPSTREAM.md).

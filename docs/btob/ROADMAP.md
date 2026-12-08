@@ -14,7 +14,7 @@ Prompts del redactor en español, según la señal de cloud que se haya visto, y
 
 ## Fase 3
 
-Formularios de entrada desde LinkedIn, Meta (Facebook e Instagram) y Google Ads hacia Sellbird, con una etiqueta de origen en el lead.
+Formularios de entrada desde LinkedIn, Meta (Facebook e Instagram) y Google Ads hacia Sellbird. Cada conector adapta los datos de su proveedor a la entrada de leads existente. El registro conserva la red y la campaña cuando el proveedor las entrega. Las primeras respuestas quedan en el flujo de aprobación de Sellbird. La [guía de integración](UPSTREAM.md#dónde-va-el-código-nuevo) indica dónde va cada cambio.
 
 ## Fase 4
 
