@@ -64,6 +64,8 @@
         <input type="password" class="form-input" id="lock-token" autocomplete="off" spellcheck="false">
       </div>
       <button class="btn btn-primary" type="submit">Unlock</button>
+      <label id="lock-remember-row" hidden><input id="lock-remember" type="checkbox">
+        Remember this browser for 7 days</label>
     </form>
   </div>
 </div>
@@ -636,6 +638,12 @@
 <!-- Controls -->
 <div id="controls" class="section">
   <div class="section-head"><div><h1 tabindex="-1">Engine</h1><p>Start and stop Sellbird's heartbeat loop, and watch what it is doing.</p></div></div>
+  <div class="card" id="browser-session-card" hidden>
+    <h2>Browser session</h2>
+    <p>Use this on a private browser. Sellbird remembers one browser for 7 days.</p>
+    <button type="button" class="btn btn-secondary btn-sm" id="remember-browser" onclick="rememberBrowser()" hidden>Remember this browser</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="forget-browser" onclick="forgetBrowser()" hidden>Sign out of this browser</button>
+  </div>
   <div class="control-panel">
     <div class="card">
       <h2>Agent</h2>

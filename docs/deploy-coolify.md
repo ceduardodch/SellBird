@@ -25,7 +25,7 @@ Linux local con red del host: en Coolify no enruta el dominio.
 
 No hay una ruta `/health`. `GET /` devuelve el HTML del dashboard, sin datos y
 sin token, y el `HEALTHCHECK` de la imagen pide esa URL en el puerto 8080.
-El API del panel exige el token. El webhook de Google Ads comprueba su propia
+El API del panel exige una sesión válida. El webhook de Google Ads comprueba su propia
 clave y se habilita por separado.
 
 ## Por qué hay un proxy
@@ -34,8 +34,8 @@ El dashboard solo escucha en `127.0.0.1:5555` y rechaza cualquier `Host` que
 no sea localhost. Coolify termina el HTTPS y reenvía el dominio público. nginx,
 dentro del mismo contenedor, escucha en `0.0.0.0:8080`, reescribe `Host` a
 `127.0.0.1:5555` y ajusta `Origin` para que las peticiones del navegador pasen.
-El puerto 5555 no se publica. Quien llegue al dominio ve la cáscara HTML; leer
-o cambiar algo exige el token del dashboard. Trata ese token, y los logs del
+El puerto 5555 no se publica. Quien llegue al dominio ve la cáscara HTML. Para
+leer o cambiar algo se necesita una sesión válida. Trata el token, y los logs del
 contenedor, como una contraseña.
 
 ## 1. Aplicación en Coolify
@@ -184,8 +184,14 @@ https://TU-DOMINIO/#token=EL-MISMO-TOKEN
 El token va después de `#`. El navegador no lo envía al servidor. Quien pueda
 leer los logs de Coolify puede abrir el dashboard: no reenvíes ese log.
 
+En tu navegador privado, marca **Remember this browser for 7 days** al entrar
+con el token de propietario. Si ya entraste así, pulsa **Remember this browser**
+en **Set up → Engine**. El navegador puede volver a abrir el dominio sin el
+token durante siete días. En la misma sección puedes cerrar la sesión. Solo se
+recuerda un navegador a la vez.
+
 Para girar el token, borra `/var/lib/sellbird/data/dashboard-token` y reinicia.
-El siguiente arranque escribe otro.
+El siguiente arranque escribe otro y revoca el acceso del navegador recordado.
 
 La primera vez el entrypoint copia `sellbird.yaml`, `prompts/` y `skills/` al
 volumen si faltan. No pisa los que ya editaste. La compañía de la plantilla

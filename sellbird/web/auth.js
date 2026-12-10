@@ -6,8 +6,8 @@
 // sessionStorage (this tab only, gone when it closes) and replaced in the
 // address bar before anything else on the page runs. The browser itself
 // sees the full link before then, so its history or extensions may too. It is only ever sent as an
-// Authorization header, and only to this origin: never a cookie, never a
-// query string, never another host.
+// Authorization header, and only to this origin: never a query string or
+// another host. A remembered HTTPS browser uses a separate HttpOnly cookie.
 
 const AUTH_KEY = 'sellbird-dashboard-token';
 // The key under Harvey, Sellbird's old name: a tab open across the update
@@ -89,17 +89,19 @@ function sameOriginUrl(path) {
 
 // fetch() for this dashboard's own API, with the token attached. Refuses
 // anything that isn't same-origin, and never follows redirects.
-function authFetch(path, opts) {
-  if (_pendingSignIn) return _pendingSignIn.then(() => authFetch(path, opts));
+function authFetch(path, opts, useToken = true) {
+  if (_pendingSignIn) return _pendingSignIn.then(() => authFetch(path, opts, useToken));
   const url = sameOriginUrl(path);
   if (!url) return Promise.reject(new Error('refusing to send the dashboard token off-origin'));
   const o = Object.assign({}, opts || {});
   const headers = new Headers(o.headers || {});
-  const token = authToken();
+  const token = useToken ? authToken() : '';
   if (token) headers.set('Authorization', 'Bearer ' + token);
+  const https = url.protocol === 'https:';
+  if (https) headers.set('X-Sellbird-Browser', '1');
   o.headers = headers;
   o.mode = 'same-origin';
-  o.credentials = 'omit';
+  o.credentials = https ? 'same-origin' : 'omit';
   o.cache = 'no-store';
   o.redirect = 'error';
   // Not 'no-referrer': per the Fetch spec that makes a POST's Origin "null"

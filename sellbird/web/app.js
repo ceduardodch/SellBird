@@ -479,6 +479,8 @@ function showLock(reason) {
   const el = document.getElementById('lock-screen');
   if (!el) return;
   document.getElementById('lock-reason').textContent = reason;
+  const remember = document.getElementById('lock-remember-row');
+  if (remember) remember.hidden = window.location.protocol !== 'https:';
   el.style.display = 'flex';
   const dot = document.getElementById('header-dot');
   const text = document.getElementById('header-status-text');
@@ -492,7 +494,7 @@ function hideLock() {
   if (el) el.style.display = 'none';
 }
 
-function unlockWithToken(event) {
+async function unlockWithToken(event) {
   event.preventDefault();
   const input = document.getElementById('lock-token');
   const value = (input.value || '').trim();
@@ -503,8 +505,48 @@ function unlockWithToken(event) {
     return;
   }
   hideLock();
+  const remember = document.getElementById('lock-remember');
+  if (remember?.checked) {
+    remember.checked = false;
+    await rememberBrowser();
+  }
   loadCurrentTab();
   loadSellbirdStatus();
+}
+
+async function loadBrowserSession() {
+  if (window.location.protocol !== 'https:') return;
+  const data = await api('/api/browser/session');
+  document.getElementById('browser-session-card').hidden = !data?.can_remember && !data?.remembered;
+  document.getElementById('remember-browser').hidden = !data?.can_remember;
+  document.getElementById('forget-browser').hidden = !data?.remembered;
+}
+
+async function rememberBrowser() {
+  const result = await api('/api/browser/session', {method: 'POST'});
+  if (!result?.success) {
+    showToast(result?.message || 'Could not remember this browser.', 'error');
+    return;
+  }
+  // Keep the current login if this browser did not accept the cookie.
+  const check = await authFetch('/api/browser/session', {}, false).catch(() => null);
+  if (!check?.ok || !(await check.json().catch(() => null))?.remembered) {
+    showToast('Your browser could not store the session.', 'error');
+    return;
+  }
+  clearAuthToken();
+  await loadBrowserSession();
+  showToast('This browser is remembered for 7 days.', 'success');
+}
+
+async function forgetBrowser() {
+  const result = await api('/api/browser/session', {method: 'DELETE'});
+  if (!result?.success) {
+    showToast(result?.message || 'Could not sign out of this browser.', 'error');
+    return;
+  }
+  clearAuthToken();
+  window.location.reload();
 }
 
 // Downloads go through the same authorised fetch and are handed to the
@@ -760,7 +802,7 @@ function loadCurrentTab() {
     case 'usage': loadUsage(); break;
     case 'settings': loadSettings(); loadSendingModeCard(); break;
     case 'company': loadCompany(); break;
-    case 'controls': loadSellbirdStatus(); loadLogs(); break;
+    case 'controls': loadSellbirdStatus(); loadLogs(); loadBrowserSession(); break;
   }
 }
 
