@@ -45,6 +45,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(dash, "PID_FILE", tmp_path / "data" / "sellbird.pid")
     monkeypatch.setattr(dash, "LOG_FILE", tmp_path / "data" / "sellbird.log")
     dash.token_store.configure(tmp_path / "data" / "dashboard-token")
+    monkeypatch.setattr(dash.agent_token_store, "path", tmp_path / "data" / "agent-token")
+    monkeypatch.setattr(dash.agent_token_store, "_token", None)
     spawned = []
 
     class NoPopen:
@@ -132,6 +134,66 @@ def test_token_in_query_or_cookie_is_ignored(anon, env):
         assert anon.get("/api/companies", params=params).status_code == 401
     for cookie in (f"token={tok}", f"sellbird_token={tok}", f"Authorization=Bearer {tok}"):
         assert anon.get("/api/companies", headers={"Cookie": cookie}).status_code == 401
+
+
+HTTPS_BROWSER = {
+    "X-Sellbird-Proxy-Proto": "https",
+    "X-Sellbird-Proxy-Host": "sellbird.example.test",
+    "X-Sellbird-Proxy-Origin": "https://sellbird.example.test",
+    "X-Sellbird-Browser": "1",
+    "Sec-Fetch-Site": "same-origin",
+}
+BROWSER_SESSION_PATH = "/api/browser/session"
+
+
+def test_remembered_browser_is_issued_to_owner_on_https_and_revoked_on_signout(authed, anon):
+    assert authed.post(BROWSER_SESSION_PATH).status_code == 403
+    remembered = authed.post(BROWSER_SESSION_PATH, headers=HTTPS_BROWSER)
+    assert remembered.status_code == 200
+    attributes = remembered.headers["set-cookie"].lower()
+    assert "secure" in attributes and "httponly" in attributes and "samesite=strict" in attributes
+    assert f"max-age={auth.BROWSER_SESSION_SECONDS}" in attributes and "path=/" in attributes
+    assert "domain=" not in attributes
+    value = remembered.cookies[auth.BROWSER_SESSION_COOKIE]
+    headers = {**HTTPS_BROWSER, "Cookie": f"{auth.BROWSER_SESSION_COOKIE}={value}"}
+    assert anon.get(BROWSER_SESSION_PATH, headers=headers).json() == {
+        "remembered": True, "can_remember": False,
+    }
+    assert anon.get("/api/companies", headers=headers).status_code == 200
+    assert anon.post(BROWSER_SESSION_PATH, headers=headers).status_code == 403
+    assert anon.delete(BROWSER_SESSION_PATH, headers={
+        **headers, "X-Sellbird-Proxy-Origin": "https://other.example.test",
+    }).status_code == 401
+    assert anon.get(BROWSER_SESSION_PATH, headers={**headers, "Sec-Fetch-Site": "same-site"}).status_code == 403
+    assert anon.get(BROWSER_SESSION_PATH, headers={"Cookie": headers["Cookie"]}).status_code == 401
+    signout = anon.delete(BROWSER_SESSION_PATH, headers=headers)
+    assert signout.status_code == 200
+    assert "max-age=0" in signout.headers["set-cookie"].lower()
+    assert anon.get(BROWSER_SESSION_PATH, headers=headers).status_code == 401
+
+
+def test_agent_browser_pane_cannot_create_a_remembered_browser(anon):
+    code = dash.pane_sessions.mint()
+    pane_token = dash.pane_sessions.redeem(code)
+    headers = {**HTTPS_BROWSER, "Authorization": f"Bearer {pane_token}"}
+    assert anon.get(BROWSER_SESSION_PATH, headers=headers).json() == {
+        "remembered": False, "can_remember": False,
+    }
+    assert anon.post(BROWSER_SESSION_PATH, headers=headers).status_code == 403
+
+
+def test_remembered_browser_rotates_and_expires(authed, anon, monkeypatch):
+    first = authed.post(BROWSER_SESSION_PATH, headers=HTTPS_BROWSER)
+    second = authed.post(BROWSER_SESSION_PATH, headers=HTTPS_BROWSER)
+    first_cookie = first.cookies[auth.BROWSER_SESSION_COOKIE]
+    second_cookie = second.cookies[auth.BROWSER_SESSION_COOKIE]
+    first_headers = {**HTTPS_BROWSER, "Cookie": f"{auth.BROWSER_SESSION_COOKIE}={first_cookie}"}
+    second_headers = {**HTTPS_BROWSER, "Cookie": f"{auth.BROWSER_SESSION_COOKIE}={second_cookie}"}
+    assert anon.get(BROWSER_SESSION_PATH, headers=first_headers).status_code == 401
+    assert anon.get(BROWSER_SESSION_PATH, headers=second_headers).status_code == 200
+    now = time.time()
+    monkeypatch.setattr(dash.time, "time", lambda: now + auth.BROWSER_SESSION_SECONDS + 1)
+    assert anon.get(BROWSER_SESSION_PATH, headers=second_headers).status_code == 401
 
 
 @pytest.mark.parametrize("value", [

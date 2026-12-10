@@ -2,6 +2,10 @@
 
 Actualiza este archivo al cerrar cada sesión de trabajo.
 
+## 2026-12-10
+
+El panel HTTPS puede recordar un navegador privado durante siete días. La opción aparece al entrar con el acceso de propietario y en los controles del motor. El próximo paso es validar el primer inicio de sesión en producción tras el despliegue.
+
 ## 2026-12-08
 
 **Despliegue:** la matriz de GitHub Actions ejecuta Linux, macOS y Windows en los PR. En los pushes a `main` corre Linux con Python 3.11 y 3.12 para validar el despliegue a Coolify.

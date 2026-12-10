@@ -18,7 +18,7 @@ every request passes, in order:
    (a random id per core process, so a new tab's token handoff can tell the
    core from another server on the port; it unlocks nothing).
 4. Bearer token: everything else needs ``Authorization: Bearer <token>``,
-   compared in constant time. Cookies and query strings are never read, so
+   compared in constant time. Query strings are never read, so
    a browser can't attach the token on an attacker's behalf, and a
    cross-origin page can neither read it nor set the header without a
    preflight this server never approves. The Google Ads inbound POST checks
@@ -28,6 +28,8 @@ every request passes, in order:
    the MCP server). The guard records which one matched as the request's
    principal (``request.state.principal``: ``"user"`` or ``"agent"``); routes
    that only the user may call check it (``dashboard.require_user``).
+   The HTTPS proxy also supports an explicitly remembered browser. Its
+   separate cookie is accepted only on same-origin dashboard fetches.
 5. Mutations with a body must be ``application/json``.
 
 Each token is created once in its own file, ``data/dashboard-token`` or
@@ -56,6 +58,7 @@ import secrets
 import stat
 import threading
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 GOOGLE_ADS_LEAD_PATH = "/api/inbound/google-ads"
@@ -332,6 +335,9 @@ def card_cors_headers(origin: str) -> list[tuple[bytes, bytes]]:
             (b"vary", b"Origin")]
 CODE_SECONDS = 120
 PANE_SESSION_SECONDS = 12 * 3600
+BROWSER_SESSION_SECONDS = 7 * 24 * 3600
+BROWSER_SESSION_COOKIE = "__Host-sellbird-browser"
+BROWSER_SESSION_SETTING = "remembered_browser"
 MAX_OPEN_CODES = 10
 MAX_PANE_SESSIONS = 5
 MAX_FAILED_REDEEMS = 30          # a minute; a code is 256 random bits, this only keeps noise down
@@ -450,16 +456,47 @@ def _same_token(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode("ascii"), b.encode("ascii"))
 
 
+def _browser_request(headers: dict[str, list[str]], method: str) -> bool:
+    """Only a first-party HTTPS fetch through Sellbird's public proxy."""
+    if (headers.get("x-sellbird-proxy-proto") != ["https"]
+            or headers.get("sec-fetch-site") != ["same-origin"]
+            or headers.get("x-sellbird-browser") != ["1"]):
+        return False
+    if method not in _UNSAFE_METHODS:
+        return True
+    hosts = headers.get("x-sellbird-proxy-host", [])
+    return (len(hosts) == 1
+            and headers.get("x-sellbird-proxy-origin") == [f"https://{hosts[0]}"])
+
+
+def _browser_cookie(headers: dict[str, list[str]]) -> str:
+    values = []
+    for line in headers.get("cookie", []):
+        for pair in line.split(";"):
+            key, _, value = pair.strip().partition("=")
+            if key == BROWSER_SESSION_COOKIE:
+                values.append(value)
+    return values[0] if len(values) == 1 and TOKEN_RE.fullmatch(values[0]) else ""
+
+
+def browser_session_digest(owner_token: str, cookie: str) -> str:
+    """Store only the digest. A change of dashboard key revokes it too."""
+    return hmac.digest(owner_token.encode("ascii"),
+                       f"remembered-browser:{cookie}".encode("ascii"), "sha256").hex()
+
+
 class DashboardGuard:
     """ASGI middleware applying the checks in the module docstring to every
     request, and the security headers to every response."""
 
     def __init__(self, app, store: TokenStore, agent_store: TokenStore | None = None,
-                 panes: PaneSessions | None = None):
+                 panes: PaneSessions | None = None,
+                 browser_session: Callable[[str], Awaitable[str]] | None = None):
         self.app = app
         self.store = store
         self.agent_store = agent_store
         self.panes = panes
+        self.browser_session = browser_session
 
     def _same_tokens_message(self) -> str:
         return (f"The agent token ({self.agent_store.path}) is the same as the dashboard "
@@ -565,6 +602,8 @@ class DashboardGuard:
             token = self.store.get()
         except TokenError as e:
             return await deny(503, "token_unavailable", str(e))
+        state = scope.setdefault("state", {})
+        state["browser_session_available"] = self.browser_session is not None and _browser_request(headers, method)
         if bearer_ok(authorization, token):
             # A copied token would give the agent the user's rights: refuse
             # both until the agent's is recreated. Peek, so the UI's requests
@@ -592,11 +631,18 @@ class DashboardGuard:
             # session in that pane, signed out with the agent switch.
             if principal is None and self.panes is not None and self.panes.check(authorization):
                 principal = "pane"
+            if principal is None and not authorization and state["browser_session_available"]:
+                cookie = _browser_cookie(headers)
+                if cookie:
+                    record = await self.browser_session(browser_session_digest(token, cookie))
+                    if record:
+                        state["browser_session_record"] = record
+                        principal = "user"
             if principal is None:
                 return await deny(401, "unauthorized",
                                   "Open the link printed by 'sellbird dashboard' to unlock.",
                                   extra=[(b"www-authenticate", b'Bearer realm="sellbird"')])
-        scope.setdefault("state", {})["principal"] = principal
+        state["principal"] = principal
 
         # 4. Mutations carry JSON or nothing.
         if method in _UNSAFE_METHODS:

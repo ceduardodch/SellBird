@@ -1,5 +1,9 @@
 # Decisiones
 
+## 2026-12-10 — Sesión del navegador
+
+- El propietario puede recordar un navegador privado durante siete días. El servidor conserva solo la huella de la sesión. Cerrar sesión o recordar otro navegador revoca la anterior. Las pestañas abiertas por el agente siguen usando su sesión temporal.
+
 ## 2026-12-08 — Pruebas de producción
 
 - El despliegue automático a Coolify depende de las pruebas de Linux en el push a `main`. La comprobación de macOS y Windows corre en los PR junto con Linux.

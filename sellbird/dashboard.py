@@ -82,9 +82,21 @@ async def _record_agent_request(method: str, path: str, status: int) -> None:
     await state.log_agent_request(method, path, status)
 
 
+async def _active_browser_session(digest: str) -> str:
+    try:
+        record = await _state().get_setting(auth.BROWSER_SESSION_SETTING) or ""
+    except aiosqlite.Error:
+        return ""
+    stored, _, expires = record.partition(":")
+    if expires.isdecimal() and int(expires) > time.time() and hmac.compare_digest(stored, digest):
+        return record
+    return ""
+
+
 # Innermost first: the guard (added next) sets the principal before this runs.
 app.add_middleware(agent_policy.AgentPolicy, is_off=_agent_is_off, record=_record_agent_request)
-app.add_middleware(auth.DashboardGuard, store=token_store, agent_store=agent_token_store, panes=pane_sessions)
+app.add_middleware(auth.DashboardGuard, store=token_store, agent_store=agent_token_store,
+                   panes=pane_sessions, browser_session=_active_browser_session)
 
 
 class home_middleware:
@@ -2298,6 +2310,48 @@ def _yours_alone(request: Request):
         return _refuse("Only you can do this, from your own dashboard link, not from a "
                        "browser pane your agent opened.", 403)
     return None
+
+
+@app.get("/api/browser/session")
+async def browser_session_status(request: Request):
+    remembered = bool(getattr(request.state, "browser_session_record", ""))
+    return {
+        "remembered": remembered,
+        "can_remember": (bool(getattr(request.state, "browser_session_available", False))
+                         and not remembered and _yours_alone(request) is None),
+    }
+
+
+@app.post("/api/browser/session")
+async def remember_browser(request: Request):
+    refused = _yours_alone(request)
+    if refused:
+        return refused
+    if not getattr(request.state, "browser_session_available", False):
+        return _refuse("Open Sellbird in your browser over HTTPS to remember it.", 403)
+    if getattr(request.state, "browser_session_record", ""):
+        return _refuse("Unlock with your dashboard token to renew this browser.", 403)
+    cookie = secrets.token_urlsafe(32)
+    digest = auth.browser_session_digest(token_store.get(), cookie)
+    state = _state()
+    await state.init_db()
+    await state.set_setting(auth.BROWSER_SESSION_SETTING, f"{digest}:{int(time.time()) + auth.BROWSER_SESSION_SECONDS}")
+    response = JSONResponse({"success": True})
+    response.set_cookie(auth.BROWSER_SESSION_COOKIE, cookie, path="/", secure=True,
+                        httponly=True, samesite="strict", max_age=auth.BROWSER_SESSION_SECONDS)
+    return response
+
+
+@app.delete("/api/browser/session")
+async def sign_out_browser(request: Request):
+    record = getattr(request.state, "browser_session_record", "")
+    if not record:
+        return _refuse("This browser isn't using a remembered session.", 403)
+    await _state().delete_setting(auth.BROWSER_SESSION_SETTING, expected=record)
+    response = JSONResponse({"success": True})
+    response.delete_cookie(auth.BROWSER_SESSION_COOKIE, path="/", secure=True,
+                           httponly=True, samesite="strict")
+    return response
 
 
 @app.get("/api/agents/connect")
